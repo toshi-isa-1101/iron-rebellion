@@ -20,6 +20,11 @@ const tmpVec = new THREE.Vector3();
 const tmpVec2 = new THREE.Vector3();
 const cameraLookPoint = new THREE.Vector3();
 const screenProbe = new THREE.Vector3();
+const aimRayCenter = new THREE.Vector3();
+const aimRayDelta = new THREE.Vector3();
+const aimRayClosest = new THREE.Vector3();
+const projectileAimPoint = new THREE.Vector3();
+const projectileVelocity = new THREE.Vector3();
 
 const dynamicRoot = new THREE.Group();
 const projectileRoot = new THREE.Group();
@@ -217,7 +222,7 @@ const expandedAbilities = {
 };
 
 const keys = new Set();
-const mouse = { x: 0, y: 0, active: false, fire: false };
+const mouse = { x: 0, y: 0, screenX: window.innerWidth / 2, screenY: window.innerHeight / 2, active: false, fire: false };
 const bounds = { x: 58, z: 40 };
 
 const cameraRig = {
@@ -295,6 +300,15 @@ function dist2(a, b) {
 
 function distXZ(ax, az, bx, bz) {
   return Math.hypot(ax - bx, az - bz);
+}
+
+function distancePointToSegmentXZ(px, pz, ax, az, bx, bz) {
+  const vx = bx - ax;
+  const vz = bz - az;
+  const lenSq = vx * vx + vz * vz;
+  if (lenSq <= 0.0001) return distXZ(px, pz, ax, az);
+  const t = clamp(((px - ax) * vx + (pz - az) * vz) / lenSq, 0, 1);
+  return distXZ(px, pz, ax + vx * t, az + vz * t);
 }
 
 function angleXZ(from, to) {
@@ -950,14 +964,19 @@ function startGame() {
   game.feed = [];
   els.menu.classList.add("is-hidden");
   els.result.classList.add("is-hidden");
+  setPlayingCursorState(true);
+  requestAimPointerLock();
   feed("IRON REBELLION", "地表奪還作戦を開始");
   feed("LINEBREAK", "RIFT-01 / 16v16 bot sortie");
   spawnLinebreakArmies();
+  updateCamera(0, true);
+  updateMouseAim();
   updateHud();
 }
 
 function endGame(victory) {
   game.mode = victory ? "victory" : "defeat";
+  setPlayingCursorState(false);
   if (game.ruleset === "linebreak") {
     els.resultKicker.textContent = victory ? "LINEBREAK WON" : "LINEBREAK LOST";
     els.resultTitle.textContent = victory ? "FRONTLINE SECURED" : "LINE COLLAPSED";
@@ -986,6 +1005,60 @@ function feed(source, text) {
   els.feed.innerHTML = game.feed.map((item) => `<p><strong>${item.source}</strong> ${item.text}</p>`).join("");
 }
 
+function syncMouseScreen(x, y) {
+  mouse.screenX = clamp(x, 0, window.innerWidth);
+  mouse.screenY = clamp(y, 0, window.innerHeight);
+  mouse.x = (mouse.screenX / window.innerWidth) * 2 - 1;
+  mouse.y = -(mouse.screenY / window.innerHeight) * 2 + 1;
+}
+
+function centerAimCursor() {
+  syncMouseScreen(window.innerWidth / 2, window.innerHeight / 2);
+  mouse.active = true;
+  updateReticlePosition();
+}
+
+function isPointerLocked() {
+  return document.pointerLockElement === canvas;
+}
+
+function getAimScreen() {
+  if (game.mode === "playing" && isPointerLocked()) {
+    return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+  }
+  return { x: mouse.screenX, y: mouse.screenY };
+}
+
+function syncAimRayFromReticle() {
+  const pos = getAimScreen();
+  mouse.x = (pos.x / window.innerWidth) * 2 - 1;
+  mouse.y = -(pos.y / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+}
+
+function updateReticlePosition() {
+  if (!els.reticle) return;
+  const pos = getAimScreen();
+  els.reticle.style.setProperty("--aim-x", `${clamp(pos.x, 0, window.innerWidth)}px`);
+  els.reticle.style.setProperty("--aim-y", `${clamp(pos.y, 0, window.innerHeight)}px`);
+}
+
+function setPlayingCursorState(active) {
+  document.body.classList.toggle("is-playing", active);
+  if (!active && isPointerLocked()) document.exitPointerLock?.();
+  if (active) centerAimCursor();
+}
+
+function requestAimPointerLock() {
+  if (game.mode !== "playing" || isPointerLocked() || !canvas.requestPointerLock) return;
+  try {
+    const lockRequest = canvas.requestPointerLock();
+    lockRequest?.catch?.(() => {});
+  } catch {
+    // Browsers may deny pointer lock outside a direct user gesture; the reticle still follows the cursor.
+  }
+}
+
 function makeProjectile(team, position, angle, speed, damage, radius, color, options = {}) {
   const mesh = new THREE.Mesh(
     new THREE.SphereGeometry(radius, 12, 8),
@@ -994,10 +1067,12 @@ function makeProjectile(team, position, angle, speed, damage, radius, color, opt
   mesh.position.copy(position);
   mesh.castShadow = true;
   projectileRoot.add(mesh);
+  const velocity = options.velocity ? options.velocity.clone() : new THREE.Vector3(Math.sin(angle) * speed, options.yVelocity || 0, Math.cos(angle) * speed);
   bullets.push({
     team,
     mesh,
-    velocity: new THREE.Vector3(Math.sin(angle) * speed, options.yVelocity || 0, Math.cos(angle) * speed),
+    lastPosition: position.clone(),
+    velocity,
     damage,
     radius,
     ttl: options.ttl || 1.5,
@@ -1693,6 +1768,9 @@ function findLockTarget(maxDistance = 88) {
   let bestScore = Infinity;
   let fallback = null;
   let fallbackDistance = maxDistance;
+  const aimScreen = getAimScreen();
+  const aimX = (aimScreen.x / window.innerWidth) * 2 - 1;
+  const aimY = -(aimScreen.y / window.innerHeight) * 2 + 1;
   for (const enemy of enemies) {
     if (enemy.hp <= 0) continue;
     const distance = dist2(player.group, enemy.group);
@@ -1705,7 +1783,7 @@ function findLockTarget(maxDistance = 88) {
     screenProbe.y = enemy.typeKey === "boss" ? 3.2 : 1.8;
     screenProbe.project(camera);
     if (screenProbe.z < -1 || screenProbe.z > 1) continue;
-    const screenDistance = Math.hypot(screenProbe.x, screenProbe.y * 1.15);
+    const screenDistance = Math.hypot(screenProbe.x - aimX, (screenProbe.y - aimY) * 1.15);
     if (screenDistance > 0.72) continue;
     const score = screenDistance + distance / 260;
     if (score < bestScore) {
@@ -1720,9 +1798,19 @@ function shootPrimary(target) {
   const unit = player.unit;
   const p = player.group.position;
   const damage = unit.damage * (player.precision > 0 ? 1.6 : 1);
-  const angle = angleXZ(p, target);
+  const muzzle = new THREE.Vector3(p.x, 3.25, p.z);
+  projectileAimPoint.copy(target);
+  if (projectileAimPoint.y < 0.8) projectileAimPoint.y = 2.2;
+  projectileVelocity.copy(projectileAimPoint).sub(muzzle);
+  if (projectileVelocity.lengthSq() < 0.001) {
+    projectileVelocity.set(Math.sin(player.group.rotation.y), 0, Math.cos(player.group.rotation.y));
+  } else {
+    projectileVelocity.normalize();
+  }
+  const angle = Math.atan2(projectileVelocity.x, projectileVelocity.z);
   player.group.rotation.y = angle;
-  makeProjectile("player", new THREE.Vector3(p.x, 3.25, p.z), angle, unit.projectileSpeed, damage, unit.key === "SIEGE BREAKER" ? 0.26 : 0.18, unit.color, {
+  makeProjectile("player", muzzle, angle, unit.projectileSpeed, damage, unit.key === "SIEGE BREAKER" ? 0.26 : 0.18, unit.color, {
+    velocity: projectileVelocity.multiplyScalar(unit.projectileSpeed),
     ttl: unit.key === "SIEGE BREAKER" ? 1.2 : 0.9,
     blast: unit.key === "SIEGE BREAKER" ? 2.2 : 0,
     pierce: unit.key === "SIEGE BREAKER" ? 1 : 0,
@@ -1893,6 +1981,7 @@ function enemyShoot(enemy, angle, speed, damage, color, radius = 0.24) {
 
 function updateBullets(dt) {
   for (const bullet of bullets) {
+    bullet.lastPosition.copy(bullet.mesh.position);
     bullet.ttl -= dt;
     bullet.mesh.position.addScaledVector(bullet.velocity, dt);
     bullet.mesh.rotation.x += dt * 8;
@@ -1907,11 +1996,17 @@ function updateBullets(dt) {
     }
 
     if (bullet.team === "player") {
+      const ax = bullet.lastPosition.x;
+      const az = bullet.lastPosition.z;
+      const bx = bullet.mesh.position.x;
+      const bz = bullet.mesh.position.z;
+      const bulletY = (bullet.lastPosition.y + bullet.mesh.position.y) * 0.5;
       for (const enemy of enemies) {
         const ep = enemy.group.position;
-        const bp = bullet.mesh.position;
-        if (distXZ(ep.x, ep.z, bp.x, bp.z) <= enemy.radius + bullet.radius && Math.abs(bp.y - 2.2) < 5.5) {
-          if (bullet.blast) blastDamage(bp.x, bp.z, bullet.blast, bullet.damage * 0.65, bullet.mesh.material.color.getHex());
+        const hitRadius = enemy.radius + bullet.radius + (bullet.rail ? 0.4 : 0.18);
+        const targetY = enemy.typeKey === "boss" ? 3.2 : 2.0;
+        if (distancePointToSegmentXZ(ep.x, ep.z, ax, az, bx, bz) <= hitRadius && Math.abs(bulletY - targetY) < 5.5) {
+          if (bullet.blast) blastDamage(ep.x, ep.z, bullet.blast, bullet.damage * 0.65, bullet.mesh.material.color.getHex());
           damageEnemy(enemy, bullet.damage, bullet.rail);
           bullet.pierce -= 1;
           if (bullet.pierce < 0) {
@@ -1920,12 +2015,30 @@ function updateBullets(dt) {
           }
         }
       }
-    } else if (distXZ(player.group.position.x, player.group.position.z, bullet.mesh.position.x, bullet.mesh.position.z) <= player.radius + bullet.radius) {
+    } else if (
+      distancePointToSegmentXZ(
+        player.group.position.x,
+        player.group.position.z,
+        bullet.lastPosition.x,
+        bullet.lastPosition.z,
+        bullet.mesh.position.x,
+        bullet.mesh.position.z,
+      ) <= player.radius + bullet.radius
+    ) {
       damagePlayer(bullet.damage);
       bullet.ttl = 0;
     } else {
       for (const ally of allies) {
-        if (distXZ(ally.group.position.x, ally.group.position.z, bullet.mesh.position.x, bullet.mesh.position.z) <= ally.radius + bullet.radius) {
+        if (
+          distancePointToSegmentXZ(
+            ally.group.position.x,
+            ally.group.position.z,
+            bullet.lastPosition.x,
+            bullet.lastPosition.z,
+            bullet.mesh.position.x,
+            bullet.mesh.position.z,
+          ) <= ally.radius + bullet.radius
+        ) {
           ally.hp -= bullet.damage;
           bullet.ttl = 0;
           break;
@@ -2152,7 +2265,7 @@ function updateWave(dt) {
   }
 }
 
-function updateCamera(dt) {
+function updateCamera(dt, snap = false) {
   let desired;
   let look;
   if (game.mode === "menu") {
@@ -2185,20 +2298,30 @@ function updateCamera(dt) {
       p.z + forwardZ * 18,
     );
   }
-  camera.position.lerp(desired, 1 - Math.pow(0.001, dt));
+  if (snap) camera.position.copy(desired);
+  else camera.position.lerp(desired, 1 - Math.pow(0.001, dt));
   camera.lookAt(look);
   game.shake = Math.max(0, game.shake - dt * 1.4);
 }
 
 function updateMouseAim() {
+  updateReticlePosition();
   if (game.mode === "playing") {
     if (game.lockTarget) {
       aimPoint.copy(game.lockTarget.group.position);
       aimPoint.y = game.lockTarget.typeKey === "boss" ? 3.2 : 1.8;
       return;
     }
-    camera.getWorldDirection(tmpVec);
-    aimPoint.set(camera.position.x + tmpVec.x * 92, 0, camera.position.z + tmpVec.z * 92);
+    syncAimRayFromReticle();
+    const rayTarget = getEnemyUnderAimRay();
+    if (rayTarget) {
+      aimPoint.copy(rayTarget.group.position);
+      aimPoint.y = rayTarget.typeKey === "boss" ? 3.2 : 1.8;
+      return;
+    }
+    if (!raycaster.ray.intersectPlane(groundPlane, aimPoint)) {
+      aimPoint.copy(raycaster.ray.origin).addScaledVector(raycaster.ray.direction, 120);
+    }
     aimPoint.x = clamp(aimPoint.x, -bounds.x, bounds.x);
     aimPoint.z = clamp(aimPoint.z, -bounds.z, bounds.z);
     return;
@@ -2207,6 +2330,26 @@ function updateMouseAim() {
   raycaster.ray.intersectPlane(groundPlane, aimPoint);
   aimPoint.x = clamp(aimPoint.x, -bounds.x, bounds.x);
   aimPoint.z = clamp(aimPoint.z, -bounds.z, bounds.z);
+}
+
+function getEnemyUnderAimRay(maxDistance = 140) {
+  let best = null;
+  let bestDistance = maxDistance;
+  const ray = raycaster.ray;
+  for (const enemy of enemies) {
+    if (enemy.hp <= 0) continue;
+    aimRayCenter.set(enemy.group.position.x, enemy.typeKey === "boss" ? 3.2 : 1.8, enemy.group.position.z);
+    aimRayDelta.subVectors(aimRayCenter, ray.origin);
+    const distanceAlongRay = aimRayDelta.dot(ray.direction);
+    if (distanceAlongRay < 0 || distanceAlongRay > maxDistance) continue;
+    aimRayClosest.copy(ray.origin).addScaledVector(ray.direction, distanceAlongRay);
+    const aimMiss = aimRayClosest.distanceTo(aimRayCenter);
+    if (aimMiss <= enemy.radius + 0.9 && distanceAlongRay < bestDistance) {
+      best = enemy;
+      bestDistance = distanceAlongRay;
+    }
+  }
+  return best;
 }
 
 function updateHud() {
@@ -2362,6 +2505,8 @@ function resize() {
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
+  if (isPointerLocked()) centerAimCursor();
+  else updateReticlePosition();
 }
 
 window.addEventListener("resize", resize);
@@ -2378,18 +2523,20 @@ window.addEventListener("keydown", (event) => {
   if (event.code === "Escape" && game.mode === "playing") {
     game.mode = "menu";
     els.menu.classList.remove("is-hidden");
+    setPlayingCursorState(false);
   }
 });
 window.addEventListener("keyup", (event) => keys.delete(event.code));
 window.addEventListener("pointermove", (event) => {
-  mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
-  mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+  if (game.mode === "playing" && isPointerLocked()) syncMouseScreen(window.innerWidth / 2, window.innerHeight / 2);
+  else syncMouseScreen(event.clientX, event.clientY);
   mouse.active = true;
   if (game.mode === "playing") {
     const sensitivity = cameraRig.sensitivity * (event.pointerType === "touch" ? 0.45 : 1);
     cameraRig.yaw -= event.movementX * sensitivity;
     cameraRig.pitch = clamp(cameraRig.pitch - event.movementY * sensitivity * 0.8, -0.42, 0.34);
   }
+  updateReticlePosition();
 });
 window.addEventListener("pointerdown", (event) => {
   mouse.active = true;
@@ -2399,10 +2546,15 @@ window.addEventListener("pointerdown", (event) => {
     if (game.mode === "playing") game.lockOn = !game.lockOn;
     return;
   }
+  if (game.mode === "playing") requestAimPointerLock();
   if (event.button === 0) mouse.fire = true;
 });
 window.addEventListener("pointerup", (event) => {
   if (event.button === 0) mouse.fire = false;
+});
+document.addEventListener("pointerlockchange", () => {
+  if (isPointerLocked()) centerAimCursor();
+  else updateReticlePosition();
 });
 window.addEventListener("contextmenu", (event) => event.preventDefault());
 window.addEventListener("blur", () => {
