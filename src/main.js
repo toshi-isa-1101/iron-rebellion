@@ -85,8 +85,11 @@ const units = [
     en: 135,
     regen: 20,
     speed: 30,
+    armor: 0.08,
+    stability: 0.2,
     radius: 1.35,
     damage: 8,
+    knockbackForce: 0.12,
     fireDelay: 0.12,
     projectileSpeed: 64,
     color: 0x74d7e8,
@@ -102,8 +105,11 @@ const units = [
     en: 120,
     regen: 18,
     speed: 36,
+    armor: 0.05,
+    stability: 0.16,
     radius: 1.45,
     damage: 7.5,
+    knockbackForce: 0.08,
     fireDelay: 0.105,
     projectileSpeed: 58,
     color: 0xf0d26f,
@@ -119,8 +125,11 @@ const units = [
     en: 132,
     regen: 21,
     speed: 27,
+    armor: 0.04,
+    stability: 0.14,
     radius: 1.55,
     damage: 7.5,
+    knockbackForce: 0.1,
     fireDelay: 0.14,
     projectileSpeed: 66,
     color: 0x42d6b5,
@@ -136,8 +145,11 @@ const units = [
     en: 108,
     regen: 15,
     speed: 24,
+    armor: 0.18,
+    stability: 0.42,
     radius: 1.7,
     damage: 14,
+    knockbackForce: 0.32,
     fireDelay: 0.21,
     projectileSpeed: 74,
     color: 0xf2f0e8,
@@ -153,8 +165,11 @@ const units = [
     en: 98,
     regen: 12,
     speed: 18,
+    armor: 0.28,
+    stability: 0.72,
     radius: 2.15,
     damage: 12,
+    knockbackForce: 0.55,
     fireDelay: 0.25,
     projectileSpeed: 56,
     color: 0xbfc4c0,
@@ -170,8 +185,11 @@ const units = [
     en: 114,
     regen: 13,
     speed: 20,
+    armor: 0.22,
+    stability: 0.58,
     radius: 1.9,
     damage: 20,
+    knockbackForce: 0.42,
     fireDelay: 0.34,
     projectileSpeed: 86,
     color: 0xd0d5d2,
@@ -182,13 +200,13 @@ const units = [
 ];
 
 const enemyTypes = {
-  rusher: { name: "RUSHER", hp: 28, speed: 18, radius: 1.2, damage: 10, score: 22, color: 0xd94a38, ranged: false },
-  spitter: { name: "SPITTER", hp: 34, speed: 10, radius: 1.3, damage: 11, score: 28, color: 0x92d962, ranged: true },
-  guardian: { name: "GUARDIAN", hp: 84, speed: 8, radius: 1.8, damage: 13, score: 48, color: 0xe1a743, ranged: false },
-  hunter: { name: "HUNTER", hp: 48, speed: 20, radius: 1.15, damage: 15, score: 42, color: 0xf26a55, ranged: true },
-  observer: { name: "OBSERVER", hp: 42, speed: 9, radius: 1.25, damage: 8, score: 38, color: 0x38c7d8, ranged: true },
-  crusher: { name: "CRUSHER", hp: 132, speed: 7, radius: 2.25, damage: 24, score: 76, color: 0xc6c1b8, ranged: false },
-  node: { name: "SIEGE NODE", hp: 106, speed: 0, radius: 2.1, damage: 17, score: 74, color: 0xd99749, ranged: true },
+  rusher: { name: "RUSHER", hp: 28, speed: 18, armor: 0.02, stability: 0.08, radius: 1.2, damage: 10, knockbackForce: 0.18, score: 22, color: 0xd94a38, ranged: false },
+  spitter: { name: "SPITTER", hp: 34, speed: 10, armor: 0.04, stability: 0.12, radius: 1.3, damage: 11, knockbackForce: 0.12, score: 28, color: 0x92d962, ranged: true },
+  guardian: { name: "GUARDIAN", hp: 84, speed: 8, armor: 0.28, stability: 0.52, radius: 1.8, damage: 13, knockbackForce: 0.26, score: 48, color: 0xe1a743, ranged: false },
+  hunter: { name: "HUNTER", hp: 48, speed: 20, armor: 0.06, stability: 0.16, radius: 1.15, damage: 15, knockbackForce: 0.14, score: 42, color: 0xf26a55, ranged: true },
+  observer: { name: "OBSERVER", hp: 42, speed: 9, armor: 0.08, stability: 0.24, radius: 1.25, damage: 8, knockbackForce: 0.1, score: 38, color: 0x38c7d8, ranged: true },
+  crusher: { name: "CRUSHER", hp: 132, speed: 7, armor: 0.22, stability: 0.78, radius: 2.25, damage: 24, knockbackForce: 0.42, score: 76, color: 0xc6c1b8, ranged: false },
+  node: { name: "SIEGE NODE", hp: 106, speed: 0, armor: 0.18, stability: 0.66, radius: 2.1, damage: 17, knockbackForce: 0.2, score: 74, color: 0xd99749, ranged: true },
 };
 
 const ironWallAbilities = {
@@ -321,6 +339,75 @@ function normalizeAngle(angle) {
 
 function lerpAngle(from, to, amount) {
   return from + normalizeAngle(to - from) * clamp(amount, 0, 1);
+}
+
+function getCombatArmor(target, options = {}) {
+  let armor = target.armor ?? target.unit?.armor ?? target.spec?.armor ?? 0;
+  if (target.armorBroken > 0) armor *= 0.18;
+  if (options.rail) armor *= 0.35;
+  if (target.shield > 0) armor += target.unit?.key === "IRON WALL" ? 0.12 : 0.06;
+  return clamp(armor, 0, 0.82);
+}
+
+function getCombatStability(target) {
+  let stability = target.stability ?? target.unit?.stability ?? target.spec?.stability ?? 0;
+  if (target.anchor > 0) stability = 1;
+  if (target.shield > 0) stability += target.unit?.key === "IRON WALL" ? 0.18 : 0.08;
+  if (target.armorBroken > 0) stability *= 0.72;
+  return clamp(stability, 0, 0.96);
+}
+
+function armoredDamage(target, amount, options = {}) {
+  return Math.max(1, amount * (1 - getCombatArmor(target, options)));
+}
+
+function normalizeDamageOptions(options) {
+  if (typeof options === "boolean") return { rail: options };
+  return options || {};
+}
+
+function applyStun(target, duration) {
+  if (!duration || target.anchor > 0) return;
+  const stacked = target.stun > 0 ? 0.58 : 1;
+  const resisted = duration * stacked * (1 - getCombatStability(target) * 0.35);
+  target.stun = Math.max(target.stun || 0, resisted);
+}
+
+function applyKnockback(target, sourceX, sourceZ, force, options = {}) {
+  if (!force || target.anchor > 0) return;
+  const p = target.group.position;
+  let dx = options.directionX ?? p.x - sourceX;
+  let dz = options.directionZ ?? p.z - sourceZ;
+  const len = Math.hypot(dx, dz) || 1;
+  dx /= len;
+  dz /= len;
+  const effectiveForce = force * (1 - getCombatStability(target));
+  const impulse = effectiveForce * (options.impulseScale || 17);
+  target.knockbackX = (target.knockbackX || 0) + dx * impulse;
+  target.knockbackZ = (target.knockbackZ || 0) + dz * impulse;
+  if (options.stun) applyStun(target, options.stun * Math.max(0.35, effectiveForce));
+}
+
+function updateKnockbackMotion(target, dt, margin = 0) {
+  if (target.anchor > 0) {
+    target.knockbackX = 0;
+    target.knockbackZ = 0;
+    return;
+  }
+  const vx = target.knockbackX || 0;
+  const vz = target.knockbackZ || 0;
+  if (Math.abs(vx) + Math.abs(vz) <= 0.02) {
+    target.knockbackX = 0;
+    target.knockbackZ = 0;
+    return;
+  }
+  target.group.position.x += vx * dt;
+  target.group.position.z += vz * dt;
+  target.group.position.x = clamp(target.group.position.x, -bounds.x - margin, bounds.x + margin);
+  target.group.position.z = clamp(target.group.position.z, -bounds.z - margin, bounds.z + margin);
+  const decay = Math.pow(0.035, dt);
+  target.knockbackX = vx * decay;
+  target.knockbackZ = vz * decay;
 }
 
 function makeMat(color, emissive = 0x000000, roughness = 0.34) {
@@ -772,6 +859,10 @@ function createPlayer() {
     maxEn: unit.en,
     core: 28,
     radius: unit.radius,
+    armor: unit.armor || 0,
+    stability: unit.stability || 0,
+    knockbackX: 0,
+    knockbackZ: 0,
     fireTimer: 0,
     cooldownA: 0,
     cooldownB: 0,
@@ -820,8 +911,13 @@ function spawnEnemy(typeKey, x, z) {
     hp: spec.hp * scale,
     maxHp: spec.hp * scale,
     speed: spec.speed * (1 + game.evolution * 0.04),
+    armor: spec.armor || 0,
+    stability: spec.stability || 0,
     damage: spec.damage * scale,
+    knockbackForce: spec.knockbackForce || 0.14,
     radius: spec.radius,
+    knockbackX: 0,
+    knockbackZ: 0,
     fireTimer: rand(0.5, 1.6),
     contactTimer: 0,
     stun: 0,
@@ -847,6 +943,10 @@ function spawnAllyBot(unitIndex, x, z, lane) {
     hp: unit.hp,
     maxHp: unit.hp,
     radius: unit.radius,
+    armor: unit.armor || 0,
+    stability: unit.stability || 0,
+    knockbackX: 0,
+    knockbackZ: 0,
     speed: unit.speed * 0.78,
     damage: unit.damage * 0.68,
     fireTimer: rand(0.2, 1.2),
@@ -918,8 +1018,13 @@ function spawnBoss() {
     hp: 1200 + game.evolution * 120,
     maxHp: 1200 + game.evolution * 120,
     speed: 3.2,
+    armor: 0.14,
+    stability: 0.9,
     damage: 24,
+    knockbackForce: 0.32,
     radius: 5.4,
+    knockbackX: 0,
+    knockbackZ: 0,
     fireTimer: 0.8,
     missileTimer: 2.4,
     addTimer: 6,
@@ -1075,6 +1180,7 @@ function makeProjectile(team, position, angle, speed, damage, radius, color, opt
     velocity,
     damage,
     radius,
+    knockbackForce: options.knockbackForce ?? 0,
     ttl: options.ttl || 1.5,
     pierce: options.pierce || 0,
     blast: options.blast || 0,
@@ -1192,7 +1298,7 @@ function castTactical() {
   const key = player.unit.key;
   const p = player.group.position;
   if (key === "WRAITH") {
-    pulseEnemies(p.x, p.z, 18, { damage: 12, stun: 1.5, marked: 5 });
+    pulseEnemies(p.x, p.z, 18, { damage: 12, knockback: 0.22, stun: 1.5, marked: 5 });
     player.stealth = Math.max(player.stealth, 2.8);
     makeRing(p.x, p.z, 18, 0x74d7e8);
     feed("WRAITH", "電子撹乱ポッドを展開");
@@ -1211,7 +1317,7 @@ function castTactical() {
     feed("LANCER", "射撃姿勢を固定");
   } else if (key === "IRON WALL") {
     player.shield = Math.max(player.shield, 5);
-    pulseEnemies(p.x, p.z, 13, { damage: 8, slow: 3, stun: 0.45 });
+    pulseEnemies(p.x, p.z, 13, { damage: 8, knockback: 0.35, slow: 3, stun: 0.45 });
     makeRing(p.x, p.z, 13, 0xe1a743);
     feed("IRON WALL", "正面装甲を展開");
   } else {
@@ -1235,7 +1341,7 @@ function castCore() {
     for (let i = 0; i < 3; i += 1) createDecoy(p.x + rand(-5, 5), p.z + rand(-5, 5));
     feed("CORE", "オーバーブースト開始");
   } else if (key === "SCOUT-EYE") {
-    pulseEnemies(p.x, p.z, 30, { damage: 24, stun: 2.2, slow: 5, marked: 10 });
+    pulseEnemies(p.x, p.z, 30, { damage: 24, knockback: 0.3, stun: 2.2, slow: 5, marked: 10 });
     feed("CORE", "制圧パルスを照射");
   } else if (key === "LANCER") {
     player.counter = Math.max(player.counter, 7);
@@ -1244,11 +1350,11 @@ function castCore() {
   } else if (key === "IRON WALL") {
     player.shield = Math.max(player.shield, 7);
     dashPlayer(10);
-    pulseEnemies(p.x, p.z, 16, { damage: 36, stun: 1.2, slow: 4 });
+    pulseEnemies(p.x, p.z, 16, { damage: 36, knockback: 0.85, stun: 1.2, slow: 4 });
     feed("CORE", "ブルドーザーチャージ");
   } else {
     fireRail(360, 8);
-    pulseEnemies(p.x, p.z, 28, { damage: 42, marked: 8 });
+    pulseEnemies(p.x, p.z, 28, { damage: 42, knockback: 0.32, marked: 8 });
     for (const enemy of enemies) enemy.armorBroken = Math.max(enemy.armorBroken, 10);
     feed("CORE", "フルブレイクショット");
   }
@@ -1258,8 +1364,18 @@ function pulseEnemies(x, z, radius, effect) {
   for (const enemy of enemies) {
     const d = distXZ(x, z, enemy.group.position.x, enemy.group.position.z);
     if (d <= radius + enemy.radius) {
-      if (effect.damage) damageEnemy(enemy, effect.damage * (1 - d / (radius * 1.6)));
-      if (effect.stun) enemy.stun = Math.max(enemy.stun, effect.stun);
+      const falloff = clamp(1 - d / (radius + enemy.radius + 1), 0.15, 1);
+      if (effect.damage) {
+        damageEnemy(enemy, effect.damage * falloff, {
+          knockbackForce: effect.knockback,
+          sourceX: x,
+          sourceZ: z,
+          stun: effect.stun,
+        });
+      } else if (effect.knockback) {
+        applyKnockback(enemy, x, z, effect.knockback, { stun: effect.stun });
+      }
+      if (effect.stun) applyStun(enemy, effect.stun * falloff);
       if (effect.slow) enemy.slow = Math.max(enemy.slow, effect.slow);
       if (effect.marked) enemy.marked = Math.max(enemy.marked, effect.marked);
       if (effect.armorBroken) enemy.armorBroken = Math.max(enemy.armorBroken, effect.armorBroken);
@@ -1285,7 +1401,10 @@ function sideDashPlayer(amount) {
 
 function fireAngleProjectile(angle, damage, speed, radius, color, options = {}) {
   const p = player.group.position;
-  makeProjectile("player", new THREE.Vector3(p.x, options.height || 3.0, p.z), angle, speed, damage, radius, color, options);
+  makeProjectile("player", new THREE.Vector3(p.x, options.height || 3.0, p.z), angle, speed, damage, radius, color, {
+    knockbackForce: player.unit.knockbackForce ?? 0.1,
+    ...options,
+  });
 }
 
 function fireAtTarget(target, damage, speed, radius, color, options = {}) {
@@ -1309,8 +1428,13 @@ function castWraithCoreHack() {
   if (target) {
     target.marked = Math.max(target.marked, 10);
     target.armorBroken = Math.max(target.armorBroken, 8);
-    target.stun = Math.max(target.stun, 0.45);
-    damageEnemy(target, 20, true);
+    applyStun(target, 0.45);
+    damageEnemy(target, 20, {
+      rail: true,
+      knockbackForce: 0.28,
+      sourceX: player.group.position.x,
+      sourceZ: player.group.position.z,
+    });
     makeRing(target.group.position.x, target.group.position.z, target.radius + 2, 0x74d7e8, 0.5);
   } else {
     pulseEnemies(player.group.position.x, player.group.position.z, 22, { marked: 6, armorBroken: 4 });
@@ -1328,7 +1452,7 @@ function castSprinterSonicBreak() {
   player.boost = Math.max(player.boost, 5);
   player.invuln = Math.max(player.invuln, 0.45);
   dashPlayer(18);
-  pulseEnemies(player.group.position.x, player.group.position.z, 11, { damage: 16, stun: 0.35 });
+  pulseEnemies(player.group.position.x, player.group.position.z, 11, { damage: 16, knockback: 0.48, stun: 0.35 });
   makeRing(player.group.position.x, player.group.position.z, 11, 0xf0d26f, 0.45);
   feed("SPRINTER", "ソニックブレイク");
 }
@@ -1351,11 +1475,11 @@ function castScoutOverwatch() {
   for (const enemy of enemies) {
     if (enemy.marked > 0 && fired < 5) {
       fireAtTarget(enemy, 26, 92, 0.16, 0x42d6b5, { ttl: 1.0, pierce: 1, rail: true });
-      enemy.stun = Math.max(enemy.stun, 0.35);
+      applyStun(enemy, 0.35);
       fired += 1;
     }
   }
-  if (fired === 0) pulseEnemies(player.group.position.x, player.group.position.z, 28, { damage: 12, marked: 8, stun: 0.35 });
+  if (fired === 0) pulseEnemies(player.group.position.x, player.group.position.z, 28, { damage: 12, knockback: 0.24, marked: 8, stun: 0.35 });
   makeRing(player.group.position.x, player.group.position.z, 28, 0x42d6b5, 0.5);
   feed("SCOUT-EYE", "オーバーウォッチ射撃");
 }
@@ -1459,7 +1583,7 @@ function queueShockwaveSlam() {
 
 function executeShockwaveSlam() {
   const p = player.group.position;
-  pulseEnemies(p.x, p.z, 5.2, { damage: 8, stun: 0.6 });
+  pulseEnemies(p.x, p.z, 5.2, { damage: 8, knockback: 0.95, stun: 0.6 });
   makeRing(p.x, p.z, 7, 0xe1a743, 0.65);
   makeParticleBurst(p.x, 0.8, p.z, 0xe1a743, 42, 12);
   game.shake = Math.max(game.shake, 0.7);
@@ -1529,12 +1653,20 @@ function applyBulldozerCollision(dt) {
     const localX = cos * dx - sin * dz;
     const localZ = sin * dx + cos * dz;
     if (Math.abs(localX) <= 2.0 + enemy.radius && localZ > -0.8 && localZ < 4.8 + enemy.radius) {
-      enemy.group.position.x += sin * 15 * dt;
-      enemy.group.position.z += cos * 15 * dt;
-      enemy.stun = Math.max(enemy.stun, 0.3);
+      const shove = 1 - getCombatStability(enemy);
+      enemy.group.position.x += sin * 15 * shove * dt;
+      enemy.group.position.z += cos * 15 * shove * dt;
+      applyStun(enemy, 0.3);
       if (!player.bulldozerHits.has(enemy)) {
         player.bulldozerHits.add(enemy);
-        damageEnemy(enemy, 22);
+        damageEnemy(enemy, 22, {
+          knockbackForce: 1.0,
+          sourceX: p.x,
+          sourceZ: p.z,
+          directionX: sin,
+          directionZ: cos,
+          stun: 0.3,
+        });
         makeParticleBurst(enemy.group.position.x, 1.1, enemy.group.position.z, 0xe1a743, 12, 6);
       }
     }
@@ -1549,6 +1681,7 @@ function fireRail(damage, pierce) {
     pierce,
     blast: 5.2,
     rail: true,
+    knockbackForce: 0.62,
   });
   game.shake = Math.max(game.shake, 0.6);
   makeRing(p.x, p.z, 7, player.unit.accent, 0.4);
@@ -1589,6 +1722,7 @@ function updatePlayer(dt) {
     p.x += move.x * unit.speed * boost * shieldDrag * dt;
     p.z += move.z * unit.speed * boost * shieldDrag * dt;
   }
+  updateKnockbackMotion(player, dt);
   clampPlayer();
 
   if (keys.has("Space") && p.y <= 0.02 && !player.jumpLock && player.en > 8) {
@@ -1720,6 +1854,7 @@ function fireBotProjectile(bot, target, color) {
   makeProjectile("player", new THREE.Vector3(p.x, 2.4, p.z), angle, bot.unit ? bot.unit.projectileSpeed * 0.82 : 48, bot.damage, 0.15, color, {
     ttl: 1.1,
     bot: true,
+    knockbackForce: bot.unit?.knockbackForce ?? 0.1,
   });
 }
 
@@ -1735,9 +1870,10 @@ function updateAllies(dt) {
     if (distance > (target ? 18 : 4)) {
       p.x += Math.sin(angle) * ally.speed * dt;
       p.z += Math.cos(angle) * ally.speed * dt;
-      p.x = clamp(p.x, -bounds.x, bounds.x);
-      p.z = clamp(p.z, -bounds.z, bounds.z);
     }
+    updateKnockbackMotion(ally, dt);
+    p.x = clamp(p.x, -bounds.x, bounds.x);
+    p.z = clamp(p.z, -bounds.z, bounds.z);
     if (target && ally.fireTimer <= 0) {
       fireBotProjectile(ally, target, ally.unit.color);
       ally.fireTimer = Math.max(0.35, ally.unit.fireDelay * rand(2.2, 3.4));
@@ -1814,6 +1950,7 @@ function shootPrimary(target) {
     ttl: unit.key === "SIEGE BREAKER" ? 1.2 : 0.9,
     blast: unit.key === "SIEGE BREAKER" ? 2.2 : 0,
     pierce: unit.key === "SIEGE BREAKER" ? 1 : 0,
+    knockbackForce: unit.knockbackForce ?? 0.1,
   });
   player.fireTimer = unit.fireDelay * (player.precision > 0 ? 1.12 : 1);
 }
@@ -1826,6 +1963,7 @@ function updateEnemies(dt) {
     enemy.armorBroken = Math.max(0, enemy.armorBroken - dt);
     enemy.contactTimer = Math.max(0, enemy.contactTimer - dt);
     enemy.fireTimer -= dt;
+    updateKnockbackMotion(enemy, dt, 10);
 
     if (enemy.typeKey === "boss") {
       updateBoss(enemy, dt);
@@ -1881,12 +2019,20 @@ function updateEnemies(dt) {
     }
 
     if (dist2(enemy.group, player.group) < enemy.radius + player.radius && enemy.contactTimer <= 0) {
-      damagePlayer(enemy.damage);
+      damagePlayer(enemy.damage, {
+        knockbackForce: enemy.knockbackForce ?? 0.18,
+        sourceX: enemy.group.position.x,
+        sourceZ: enemy.group.position.z,
+      });
       enemy.contactTimer = 0.65;
     }
     for (const ally of allies) {
       if (enemy.contactTimer <= 0 && dist2(enemy.group, ally.group) < enemy.radius + ally.radius) {
-        ally.hp -= enemy.damage;
+        damageAlly(ally, enemy.damage, {
+          knockbackForce: enemy.knockbackForce ?? 0.18,
+          sourceX: enemy.group.position.x,
+          sourceZ: enemy.group.position.z,
+        });
         enemy.contactTimer = 0.65;
         break;
       }
@@ -1976,7 +2122,10 @@ function updateBoss(enemy, dt) {
 
 function enemyShoot(enemy, angle, speed, damage, color, radius = 0.24) {
   const p = enemy.group.position;
-  makeProjectile("enemy", new THREE.Vector3(p.x, enemy.typeKey === "boss" ? 3.4 : 1.6, p.z), angle, speed, damage, radius, color, { ttl: 2.4 });
+  makeProjectile("enemy", new THREE.Vector3(p.x, enemy.typeKey === "boss" ? 3.4 : 1.6, p.z), angle, speed, damage, radius, color, {
+    ttl: 2.4,
+    knockbackForce: enemy.knockbackForce ?? 0.14,
+  });
 }
 
 function updateBullets(dt) {
@@ -2007,7 +2156,14 @@ function updateBullets(dt) {
         const targetY = enemy.typeKey === "boss" ? 3.2 : 2.0;
         if (distancePointToSegmentXZ(ep.x, ep.z, ax, az, bx, bz) <= hitRadius && Math.abs(bulletY - targetY) < 5.5) {
           if (bullet.blast) blastDamage(ep.x, ep.z, bullet.blast, bullet.damage * 0.65, bullet.mesh.material.color.getHex());
-          damageEnemy(enemy, bullet.damage, bullet.rail);
+          damageEnemy(enemy, bullet.damage, {
+            rail: bullet.rail,
+            knockbackForce: bullet.knockbackForce,
+            sourceX: ax,
+            sourceZ: az,
+            directionX: bullet.velocity.x,
+            directionZ: bullet.velocity.z,
+          });
           bullet.pierce -= 1;
           if (bullet.pierce < 0) {
             bullet.ttl = 0;
@@ -2025,7 +2181,13 @@ function updateBullets(dt) {
         bullet.mesh.position.z,
       ) <= player.radius + bullet.radius
     ) {
-      damagePlayer(bullet.damage);
+      damagePlayer(bullet.damage, {
+        knockbackForce: bullet.knockbackForce,
+        sourceX: bullet.lastPosition.x,
+        sourceZ: bullet.lastPosition.z,
+        directionX: bullet.velocity.x,
+        directionZ: bullet.velocity.z,
+      });
       bullet.ttl = 0;
     } else {
       for (const ally of allies) {
@@ -2039,7 +2201,13 @@ function updateBullets(dt) {
             bullet.mesh.position.z,
           ) <= ally.radius + bullet.radius
         ) {
-          ally.hp -= bullet.damage;
+          damageAlly(ally, bullet.damage, {
+            knockbackForce: bullet.knockbackForce,
+            sourceX: bullet.lastPosition.x,
+            sourceZ: bullet.lastPosition.z,
+            directionX: bullet.velocity.x,
+            directionZ: bullet.velocity.z,
+          });
           bullet.ttl = 0;
           break;
         }
@@ -2058,7 +2226,14 @@ function blastDamage(x, z, radius, damage, color) {
   makeRing(x, z, radius, color, 0.45);
   for (const enemy of enemies) {
     const d = distXZ(x, z, enemy.group.position.x, enemy.group.position.z);
-    if (d <= radius + enemy.radius) damageEnemy(enemy, damage * (1 - d / (radius + enemy.radius + 1)));
+    if (d <= radius + enemy.radius) {
+      const falloff = clamp(1 - d / (radius + enemy.radius + 1), 0.12, 1);
+      damageEnemy(enemy, damage * falloff, {
+        knockbackForce: 0.42 * falloff,
+        sourceX: x,
+        sourceZ: z,
+      });
+    }
   }
 }
 
@@ -2073,7 +2248,13 @@ function updateHazards(dt) {
       makeParticleBurst(hazard.x, 0.6, hazard.z, hazard.color, 28, 14);
       makeRing(hazard.x, hazard.z, hazard.radius, hazard.color, 0.5);
       game.shake = Math.max(game.shake, 0.55);
-      if (distXZ(player.group.position.x, player.group.position.z, hazard.x, hazard.z) < hazard.radius + player.radius) damagePlayer(hazard.damage);
+      if (distXZ(player.group.position.x, player.group.position.z, hazard.x, hazard.z) < hazard.radius + player.radius) {
+        damagePlayer(hazard.damage, {
+          knockbackForce: 0.36,
+          sourceX: hazard.x,
+          sourceZ: hazard.z,
+        });
+      }
     }
   }
   hazards = hazards.filter((hazard) => {
@@ -2116,13 +2297,19 @@ function updateEffects(dt) {
   });
 }
 
-function damageEnemy(enemy, amount, rail = false) {
+function damageEnemy(enemy, amount, options = {}) {
+  const damageOptions = normalizeDamageOptions(options);
   let final = Math.max(1, amount);
   if (enemy.marked > 0) final *= 1.3;
-  if (enemy.armorBroken > 0) final *= 1.35;
-  if (enemy.typeKey === "guardian" && enemy.armorBroken <= 0) final *= 0.72;
-  if (enemy.typeKey === "crusher" && !rail && enemy.armorBroken <= 0) final *= 0.78;
-  if (enemy.typeKey === "boss" && !rail && enemy.armorBroken <= 0) final *= 0.86;
+  if (enemy.armorBroken > 0) final *= 1.18;
+  final = armoredDamage(enemy, final, damageOptions);
+  if (damageOptions.knockbackForce) {
+    applyKnockback(enemy, damageOptions.sourceX ?? player.group.position.x, damageOptions.sourceZ ?? player.group.position.z, damageOptions.knockbackForce, {
+      directionX: damageOptions.directionX,
+      directionZ: damageOptions.directionZ,
+      stun: damageOptions.stun,
+    });
+  }
 
   enemy.hp -= final;
   player.core = clamp(player.core + final * 0.035, 0, 100);
@@ -2141,25 +2328,51 @@ function damageEnemy(enemy, amount, rail = false) {
   }
 }
 
-function damagePlayer(amount) {
+function damagePlayer(amount, options = {}) {
   if (player.invuln > 0) return;
+  const damageOptions = normalizeDamageOptions(options);
   let final = amount;
   if (player.shield > 0) final *= player.unit.key === "IRON WALL" ? 0.34 : 0.52;
+  final = armoredDamage(player, final, damageOptions);
   if (player.stealth > 0 && Math.random() < 0.45) return;
   player.hp -= final;
+  if (damageOptions.knockbackForce) {
+    applyKnockback(player, damageOptions.sourceX ?? player.group.position.x, damageOptions.sourceZ ?? player.group.position.z, damageOptions.knockbackForce, {
+      directionX: damageOptions.directionX,
+      directionZ: damageOptions.directionZ,
+    });
+  }
   player.invuln = 0.18;
   game.shake = Math.max(game.shake, 0.45);
   if (player.counter > 0) {
     const target = getNearestEnemy(34);
     if (target) {
       const angle = angleXZ(player.group.position, target.group.position);
-      makeProjectile("player", new THREE.Vector3(player.group.position.x, 3.2, player.group.position.z), angle, 82, final * 3.2, 0.2, 0xe1a743, { ttl: 0.7, pierce: 1, rail: true });
+      makeProjectile("player", new THREE.Vector3(player.group.position.x, 3.2, player.group.position.z), angle, 82, final * 3.2, 0.2, 0xe1a743, {
+        ttl: 0.7,
+        pierce: 1,
+        rail: true,
+        knockbackForce: 0.45,
+      });
     }
   }
   if (player.hp <= 0) {
     if (game.ruleset === "linebreak") respawnPlayer();
     else endGame(false);
   }
+}
+
+function damageAlly(ally, amount, options = {}) {
+  const damageOptions = normalizeDamageOptions(options);
+  const final = armoredDamage(ally, amount, damageOptions);
+  ally.hp -= final;
+  if (damageOptions.knockbackForce) {
+    applyKnockback(ally, damageOptions.sourceX ?? ally.group.position.x, damageOptions.sourceZ ?? ally.group.position.z, damageOptions.knockbackForce, {
+      directionX: damageOptions.directionX,
+      directionZ: damageOptions.directionZ,
+    });
+  }
+  return final;
 }
 
 function respawnPlayer() {
