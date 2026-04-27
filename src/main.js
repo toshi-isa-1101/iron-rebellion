@@ -41,10 +41,16 @@ const els = {
   coreMeter: document.querySelector("#coreMeter"),
   abilityA: document.querySelector("#abilityA"),
   abilityB: document.querySelector("#abilityB"),
+  abilityC: document.querySelector("#abilityC"),
+  abilityD: document.querySelector("#abilityD"),
   abilityAName: document.querySelector("#abilityAName"),
   abilityBName: document.querySelector("#abilityBName"),
+  abilityCName: document.querySelector("#abilityCName"),
+  abilityDName: document.querySelector("#abilityDName"),
   abilityACost: document.querySelector("#abilityACost"),
   abilityBCost: document.querySelector("#abilityBCost"),
+  abilityCCost: document.querySelector("#abilityCCost"),
+  abilityDCost: document.querySelector("#abilityDCost"),
   wave: document.querySelector("#waveReadout"),
   score: document.querySelector("#scoreReadout"),
   fps: document.querySelector("#fpsReadout"),
@@ -180,6 +186,13 @@ const enemyTypes = {
   node: { name: "SIEGE NODE", hp: 106, speed: 0, radius: 2.1, damage: 17, score: 74, color: 0xd99749, ranged: true },
 };
 
+const ironWallAbilities = {
+  A: { key: "Q", name: "シールドウォール", cost: 32, resource: "en", cooldown: 18 },
+  B: { key: "E", name: "ブルドーザーチャージ", cost: 28, resource: "en", cooldown: 14 },
+  C: { key: "F", name: "アンカー展開", cost: 18, resource: "en", cooldown: 22 },
+  D: { key: "X", name: "衝撃波スラム", cost: 24, resource: "core", cooldown: 26 },
+};
+
 const keys = new Set();
 const mouse = { x: 0, y: 0, active: false, fire: false };
 const bounds = { x: 58, z: 40 };
@@ -227,6 +240,7 @@ let bullets = [];
 let hazards = [];
 let effects = [];
 let decoys = [];
+let shieldWalls = [];
 
 const materials = {
   dark: new THREE.MeshStandardMaterial({ color: 0x15191c, metalness: 0.82, roughness: 0.42 }),
@@ -724,8 +738,14 @@ function createPlayer() {
     fireTimer: 0,
     cooldownA: 0,
     cooldownB: 0,
+    cooldownC: 0,
+    cooldownD: 0,
     invuln: 0,
     shield: 0,
+    anchor: 0,
+    bulldozer: 0,
+    bulldozerHits: new Set(),
+    slamWindup: 0,
     stealth: 0,
     boost: 0,
     boostFxTimer: 0,
@@ -885,6 +905,7 @@ function clearDynamic() {
   hazards = [];
   effects = [];
   decoys = [];
+  shieldWalls = [];
   game.lockTarget = null;
 }
 
@@ -1002,27 +1023,46 @@ function createHazard(x, z, radius, delay, damage, color = 0xd94a38) {
 function useAbility(slot) {
   if (game.mode !== "playing") return;
   const unit = player.unit;
-  const spec = slot === "A" ? unit.abilityA : unit.abilityB;
-  const cdKey = slot === "A" ? "cooldownA" : "cooldownB";
+  const spec = getAbilitySpec(unit, slot);
+  if (!spec) return;
+  const cdKey = `cooldown${slot}`;
   if (player[cdKey] > 0) return;
-  if (slot === "A") {
+  const resource = abilityResource(spec);
+  if (resource === "en") {
     if (player.en < spec.cost) {
       alert("EN LOW", 0.75);
       return;
     }
     player.en -= spec.cost;
-    player.cooldownA = spec.cooldown;
-    castTactical();
-  } else {
+  } else if (resource === "core") {
     if (player.core < spec.cost) {
       alert("CORE CHARGING", 0.75);
       return;
     }
     player.core -= spec.cost;
-    player.cooldownB = spec.cooldown;
-    castCore();
   }
+  player[cdKey] = spec.cooldown;
+  castAbility(slot);
   updateHud();
+}
+
+function getAbilitySpec(unit, slot) {
+  if (unit.key === "IRON WALL" && ironWallAbilities[slot]) return ironWallAbilities[slot];
+  if (slot === "A") return unit.abilityA;
+  if (slot === "B") return unit.abilityB;
+  return null;
+}
+
+function castAbility(slot) {
+  if (player.unit.key === "IRON WALL") {
+    if (slot === "A") deployShieldWall();
+    else if (slot === "B") startBulldozerCharge();
+    else if (slot === "C") deployAnchor();
+    else if (slot === "D") queueShockwaveSlam();
+    return;
+  }
+  if (slot === "A") castTactical();
+  if (slot === "B") castCore();
 }
 
 function castTactical() {
@@ -1103,6 +1143,108 @@ function pulseEnemies(x, z, radius, effect) {
   }
 }
 
+function deployShieldWall() {
+  const p = player.group.position;
+  const angle = player.group.rotation.y;
+  const forward = new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle));
+  const group = new THREE.Group();
+  group.position.set(p.x + forward.x * 5.8, 0, p.z + forward.z * 5.8);
+  group.rotation.y = angle;
+
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: 0xe1a743,
+    emissive: 0x3a2606,
+    emissiveIntensity: 0.7,
+    metalness: 0.62,
+    roughness: 0.28,
+    transparent: true,
+    opacity: 0.78,
+  });
+  addBox(group, [8.2, 4.1, 0.34], [0, 2.1, 0], wallMat);
+  addBox(group, [8.8, 0.18, 0.5], [0, 4.25, 0], materials.amber);
+  addBox(group, [8.8, 0.18, 0.5], [0, 0.18, 0], materials.amber);
+  addBox(group, [0.24, 4.2, 0.56], [-4.28, 2.08, 0], materials.amber);
+  addBox(group, [0.24, 4.2, 0.56], [4.28, 2.08, 0], materials.amber);
+
+  dynamicRoot.add(group);
+  shieldWalls.push({
+    group,
+    hp: 2500,
+    maxHp: 2500,
+    ttl: 10,
+    width: 8.8,
+    depth: 1.0,
+    angle,
+  });
+  makeRing(group.position.x, group.position.z, 5, 0xe1a743, 0.45);
+  feed("IRON WALL", "シールドウォールを設置");
+}
+
+function startBulldozerCharge() {
+  player.bulldozer = 0.9;
+  player.bulldozerHits = new Set();
+  player.invuln = Math.max(player.invuln, 0.45);
+  player.shield = Math.max(player.shield, 1.1);
+  game.shake = Math.max(game.shake, 0.18);
+  feed("IRON WALL", "ブルドーザーチャージ");
+}
+
+function deployAnchor() {
+  player.anchor = 6;
+  player.shield = Math.max(player.shield, 6);
+  player.invuln = Math.max(player.invuln, 0.35);
+  makeRing(player.group.position.x, player.group.position.z, 6, 0xe1a743, 0.65);
+  feed("IRON WALL", "アンカー展開 / KB無効");
+}
+
+function queueShockwaveSlam() {
+  player.slamWindup = 0.4;
+  player.anchor = Math.max(player.anchor, 0.4);
+  makeRing(player.group.position.x, player.group.position.z, 5, 0xe1a743, 0.4);
+  feed("IRON WALL", "衝撃波スラム予備動作");
+}
+
+function executeShockwaveSlam() {
+  const p = player.group.position;
+  pulseEnemies(p.x, p.z, 5.2, { damage: 8, stun: 0.6 });
+  makeRing(p.x, p.z, 7, 0xe1a743, 0.65);
+  makeParticleBurst(p.x, 0.8, p.z, 0xe1a743, 42, 12);
+  game.shake = Math.max(game.shake, 0.7);
+  feed("IRON WALL", "衝撃波スラム");
+}
+
+function pointInShieldWall(x, z, radius = 0) {
+  for (const wall of shieldWalls) {
+    const dx = x - wall.group.position.x;
+    const dz = z - wall.group.position.z;
+    const sin = Math.sin(wall.angle);
+    const cos = Math.cos(wall.angle);
+    const localX = cos * dx - sin * dz;
+    const localZ = sin * dx + cos * dz;
+    if (Math.abs(localX) <= wall.width / 2 + radius && Math.abs(localZ) <= wall.depth / 2 + radius) return wall;
+  }
+  return null;
+}
+
+function updateShieldWalls(dt) {
+  for (const wall of shieldWalls) {
+    wall.ttl -= dt;
+    const hpRatio = clamp(wall.hp / wall.maxHp, 0, 1);
+    wall.group.scale.y = 0.82 + hpRatio * 0.18;
+    wall.group.traverse((node) => {
+      if (node.isMesh && node.material.transparent) node.material.opacity = 0.25 + hpRatio * 0.55;
+    });
+  }
+  shieldWalls = shieldWalls.filter((wall) => {
+    const alive = wall.ttl > 0 && wall.hp > 0;
+    if (!alive) {
+      makeParticleBurst(wall.group.position.x, 1.5, wall.group.position.z, 0xe1a743, 24, 8);
+      dynamicRoot.remove(wall.group);
+    }
+    return alive;
+  });
+}
+
 function createDecoy(x, z) {
   const mesh = createMech(units[1]);
   mesh.scale.setScalar(0.55);
@@ -1121,6 +1263,29 @@ function dashPlayer(amount) {
   clampPlayer();
   player.invuln = Math.max(player.invuln, 0.38);
   makeParticleBurst(player.group.position.x, 1.2, player.group.position.z, player.unit.color, 26, 8);
+}
+
+function applyBulldozerCollision(dt) {
+  const p = player.group.position;
+  const angle = player.group.rotation.y;
+  const sin = Math.sin(angle);
+  const cos = Math.cos(angle);
+  for (const enemy of enemies) {
+    const dx = enemy.group.position.x - p.x;
+    const dz = enemy.group.position.z - p.z;
+    const localX = cos * dx - sin * dz;
+    const localZ = sin * dx + cos * dz;
+    if (Math.abs(localX) <= 2.0 + enemy.radius && localZ > -0.8 && localZ < 4.8 + enemy.radius) {
+      enemy.group.position.x += sin * 15 * dt;
+      enemy.group.position.z += cos * 15 * dt;
+      enemy.stun = Math.max(enemy.stun, 0.3);
+      if (!player.bulldozerHits.has(enemy)) {
+        player.bulldozerHits.add(enemy);
+        damageEnemy(enemy, 22);
+        makeParticleBurst(enemy.group.position.x, 1.1, enemy.group.position.z, 0xe1a743, 12, 6);
+      }
+    }
+  }
 }
 
 function fireRail(damage, pierce) {
@@ -1157,8 +1322,20 @@ function updatePlayer(dt) {
   const manualBoost = move.lengthSq() > 0 && (keys.has("ShiftLeft") || keys.has("ShiftRight")) && player.en > 4;
   const boost = (player.boost > 0 ? 1.45 : 1) * (manualBoost ? 1.68 : 1);
   const shieldDrag = player.shield > 0 && unit.key !== "IRON WALL" ? 0.9 : 1;
-  p.x += move.x * unit.speed * boost * shieldDrag * dt;
-  p.z += move.z * unit.speed * boost * shieldDrag * dt;
+  if (player.bulldozer > 0) {
+    const forwardX = Math.sin(player.group.rotation.y);
+    const forwardZ = Math.cos(player.group.rotation.y);
+    p.x += forwardX * 13.4 * dt;
+    p.z += forwardZ * 13.4 * dt;
+    applyBulldozerCollision(dt);
+    if (player.boostFxTimer <= 0) {
+      player.boostFxTimer = 0.055;
+      makeParticleBurst(p.x - forwardX * 1.4, 0.8, p.z - forwardZ * 1.4, unit.accent, 8, 4);
+    }
+  } else if (player.anchor <= 0) {
+    p.x += move.x * unit.speed * boost * shieldDrag * dt;
+    p.z += move.z * unit.speed * boost * shieldDrag * dt;
+  }
   clampPlayer();
 
   if (keys.has("Space") && p.y <= 0.02 && !player.jumpLock && player.en > 8) {
@@ -1200,8 +1377,16 @@ function updatePlayer(dt) {
   player.fireTimer -= dt;
   player.cooldownA = Math.max(0, player.cooldownA - dt);
   player.cooldownB = Math.max(0, player.cooldownB - dt);
+  player.cooldownC = Math.max(0, player.cooldownC - dt);
+  player.cooldownD = Math.max(0, player.cooldownD - dt);
   player.invuln = Math.max(0, player.invuln - dt);
   player.shield = Math.max(0, player.shield - dt);
+  player.anchor = Math.max(0, player.anchor - dt);
+  player.bulldozer = Math.max(0, player.bulldozer - dt);
+  if (player.slamWindup > 0) {
+    player.slamWindup -= dt;
+    if (player.slamWindup <= 0) executeShockwaveSlam();
+  }
   player.stealth = Math.max(0, player.stealth - dt);
   player.boost = Math.max(0, player.boost - dt);
   player.precision = Math.max(0, player.precision - dt);
@@ -1535,6 +1720,14 @@ function updateBullets(dt) {
     bullet.mesh.rotation.x += dt * 8;
     bullet.mesh.rotation.y += dt * 5;
 
+    const hitWall = pointInShieldWall(bullet.mesh.position.x, bullet.mesh.position.z, bullet.radius);
+    if (hitWall) {
+      hitWall.hp -= bullet.damage * 16;
+      bullet.ttl = 0;
+      makeParticleBurst(bullet.mesh.position.x, bullet.mesh.position.y, bullet.mesh.position.z, 0xe1a743, 5, 3);
+      continue;
+    }
+
     if (bullet.team === "player") {
       for (const enemy of enemies) {
         const ep = enemy.group.position;
@@ -1840,10 +2033,16 @@ function updateMouseAim() {
 
 function updateHud() {
   const unit = units[game.selected];
+  const abilityA = getAbilitySpec(unit, "A");
+  const abilityB = getAbilitySpec(unit, "B");
+  const abilityC = getAbilitySpec(unit, "C");
+  const abilityD = getAbilitySpec(unit, "D");
   els.unitName.textContent = unit.key;
   els.unitRole.textContent = `${unit.className} / ${unit.role}`;
-  els.abilityAName.textContent = unit.abilityA.name;
-  els.abilityBName.textContent = unit.abilityB.name;
+  els.abilityAName.textContent = abilityA ? abilityA.name : "-";
+  els.abilityBName.textContent = abilityB ? abilityB.name : "-";
+  els.abilityCName.textContent = abilityC ? abilityC.name : "-";
+  els.abilityDName.textContent = abilityD ? abilityD.name : "-";
   els.wave.textContent = game.ruleset === "linebreak" ? "LINEBREAK" : `WAVE ${game.wave}`;
   els.score.textContent = `SALVAGE ${Math.round(game.score)}`;
   if (els.frontlineFill && els.frontlineValue) {
@@ -1867,8 +2066,10 @@ function updateHud() {
     els.hpMeter.style.width = `${clamp((player.hp / player.maxHp) * 100, 0, 100)}%`;
     els.enMeter.style.width = `${clamp((player.en / player.maxEn) * 100, 0, 100)}%`;
     els.coreMeter.style.width = `${clamp(player.core, 0, 100)}%`;
-    updateAbilityButton(els.abilityA, els.abilityACost, player.cooldownA, player.en >= unit.abilityA.cost, `${unit.abilityA.cost} EN`);
-    updateAbilityButton(els.abilityB, els.abilityBCost, player.cooldownB, player.core >= unit.abilityB.cost, `${unit.abilityB.cost} CORE`);
+    updateAbilityButton(els.abilityA, els.abilityACost, player.cooldownA, canPayAbility(abilityA), abilityReadyText(abilityA), !!abilityA);
+    updateAbilityButton(els.abilityB, els.abilityBCost, player.cooldownB, canPayAbility(abilityB), abilityReadyText(abilityB), !!abilityB);
+    updateAbilityButton(els.abilityC, els.abilityCCost, player.cooldownC, canPayAbility(abilityC), abilityReadyText(abilityC), !!abilityC);
+    updateAbilityButton(els.abilityD, els.abilityDCost, player.cooldownD, canPayAbility(abilityD), abilityReadyText(abilityD), !!abilityD);
   }
 
   const boss = enemies.find((enemy) => enemy.typeKey === "boss");
@@ -1890,10 +2091,33 @@ function updateHud() {
   }
 }
 
-function updateAbilityButton(button, costEl, cooldown, ready, readyText) {
-  const cooling = cooldown > 0 || !ready;
+function abilityResource(spec) {
+  if (!spec) return "none";
+  return spec.resource || (spec.key === "E" ? "core" : "en");
+}
+
+function canPayAbility(spec) {
+  if (!spec) return false;
+  const resource = abilityResource(spec);
+  if (resource === "en") return player.en >= spec.cost;
+  if (resource === "core") return player.core >= spec.cost;
+  return true;
+}
+
+function abilityReadyText(spec) {
+  if (!spec) return "LOCKED";
+  const resource = abilityResource(spec);
+  if (resource === "en") return `${spec.cost} EN`;
+  if (resource === "core") return `${spec.cost} CORE`;
+  return "READY";
+}
+
+function updateAbilityButton(button, costEl, cooldown, ready, readyText, available = true) {
+  if (!button || !costEl) return;
+  const cooling = cooldown > 0 || !ready || !available;
   button.classList.toggle("is-cooling", cooling);
-  costEl.textContent = cooldown > 0 ? `${cooldown.toFixed(1)}s` : ready ? readyText : "WAIT";
+  button.disabled = !available;
+  costEl.textContent = !available ? "LOCKED" : cooldown > 0 ? `${cooldown.toFixed(1)}s` : ready ? readyText : "WAIT";
 }
 
 function renderRoster() {
@@ -1932,6 +2156,7 @@ function animate() {
     updateBullets(dt);
     updateHazards(dt);
     updateEffects(dt);
+    updateShieldWalls(dt);
     updateWave(dt);
     updateHud();
   } else {
@@ -1963,12 +2188,14 @@ function resize() {
 
 window.addEventListener("resize", resize);
 window.addEventListener("keydown", (event) => {
-  if (["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight", "Space", "KeyQ", "KeyE", "KeyR", "ShiftLeft", "ShiftRight"].includes(event.code)) {
+  if (["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight", "Space", "KeyQ", "KeyE", "KeyF", "KeyX", "KeyR", "ShiftLeft", "ShiftRight"].includes(event.code)) {
     event.preventDefault();
   }
   keys.add(event.code);
   if (event.code === "KeyQ") useAbility("A");
   if (event.code === "KeyE") useAbility("B");
+  if (event.code === "KeyF") useAbility("C");
+  if (event.code === "KeyX") useAbility("D");
   if (event.code === "KeyR" && game.mode === "playing") game.lockOn = !game.lockOn;
   if (event.code === "Escape" && game.mode === "playing") {
     game.mode = "menu";
@@ -2009,6 +2236,8 @@ els.deploy.addEventListener("click", startGame);
 els.retry.addEventListener("click", startGame);
 els.abilityA.addEventListener("click", () => useAbility("A"));
 els.abilityB.addEventListener("click", () => useAbility("B"));
+els.abilityC.addEventListener("click", () => useAbility("C"));
+els.abilityD.addEventListener("click", () => useAbility("D"));
 els.fullscreen.addEventListener("click", () => {
   if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
 });

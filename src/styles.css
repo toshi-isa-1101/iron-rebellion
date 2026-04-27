@@ -269,7 +269,7 @@ h2 {
 }
 
 .ability {
-  width: 230px;
+  width: 190px;
   min-height: 58px;
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr);
