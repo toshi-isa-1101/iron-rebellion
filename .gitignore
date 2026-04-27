@@ -1,0 +1,15 @@
+node_modules/
+dist/
+
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+.env
+.env.*
+
+qa-*.png
+
+.DS_Store
+Thumbs.db

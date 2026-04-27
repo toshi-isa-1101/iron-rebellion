@@ -1,0 +1,29 @@
+[
+  {
+    "id": "lmr_wraith",
+    "class": "LMR",
+    "stats": { "hp": 92, "armor": 0.08, "moveSpeed": 30, "boostSpeed": 50, "turnRate": 1.0, "stability": 0.2 },
+    "hitboxPreset": "LMR_SMALL",
+    "weapons": { "primaryWeaponId": "pulse_rifle", "secondaryWeaponId": "knife" },
+    "abilities": ["ew_pulse", "pseudo_stealth"],
+    "visuals": { "modelRef": "ir-wraith-dedicated-v2", "iconRef": null, "colorSlots": ["cyan", "black", "red"] }
+  },
+  {
+    "id": "mmr_lancer",
+    "class": "MMR",
+    "stats": { "hp": 132, "armor": 0.18, "moveSpeed": 24, "boostSpeed": 38, "turnRate": 0.82, "stability": 0.42 },
+    "hitboxPreset": "MMR_MED",
+    "weapons": { "primaryWeaponId": "rail_lance", "secondaryWeaponId": "counter_fire" },
+    "abilities": ["precision_stance", "counter_fire"],
+    "visuals": { "modelRef": "mock_mmr_lancer", "iconRef": null, "colorSlots": ["white", "cyan", "red"] }
+  },
+  {
+    "id": "hmr_iron_wall",
+    "class": "HMR",
+    "stats": { "hp": 180, "armor": 0.28, "moveSpeed": 18, "boostSpeed": 29, "turnRate": 0.62, "stability": 0.72 },
+    "hitboxPreset": "HMR_LARGE",
+    "weapons": { "primaryWeaponId": "heavy_shield", "secondaryWeaponId": "shock_pile" },
+    "abilities": ["shield_wall", "bulldozer_charge", "anchor_deploy", "shockwave_slam"],
+    "visuals": { "modelRef": "mock_hmr_iron_wall", "iconRef": null, "colorSlots": ["white", "amber", "gunmetal"] }
+  }
+]

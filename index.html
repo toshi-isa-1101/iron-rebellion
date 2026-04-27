@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>IRON REBELLION 3D</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23050607'/%3E%3Cpath d='M32 6 56 54H8Z' fill='%23d94a38'/%3E%3Cpath d='M32 20 44 48H20Z' fill='%23e1a743'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <canvas id="gameCanvas" aria-label="IRON REBELLION 3D battlefield"></canvas>
+
+    <div class="stream-frame" aria-hidden="true">
+      <div class="corner corner-tl"></div>
+      <div class="corner corner-tr"></div>
+      <div class="corner corner-bl"></div>
+      <div class="corner corner-br"></div>
+    </div>
+
+    <main class="hud">
+      <header class="broadcast-bar">
+        <div>
+          <p class="kicker">IRON REBELLION / SURFACE RECLAIM</p>
+          <h1 id="missionTitle">OPERATION ATLAS BREAKER</h1>
+        </div>
+        <div class="broadcast-stats">
+          <span id="fpsReadout">60 FPS</span>
+          <span id="waveReadout">WAVE 1</span>
+          <span id="scoreReadout">SALVAGE 0</span>
+        </div>
+      </header>
+
+      <section class="linebreak-panel" aria-label="Linebreak state">
+        <div class="linebreak-top">
+          <span>FRONTLINE <b id="frontlineValue">+0</b></span>
+          <span>ALLY <b id="allyCount">1/16</b></span>
+          <span>ENEMY <b id="enemyCount">16/16</b></span>
+        </div>
+        <div class="frontline-track"><i id="frontlineFill"></i></div>
+        <div class="point-row">
+          <span data-point="A">A <b>0%</b></span>
+          <span data-point="B">B <b>0%</b></span>
+          <span data-point="C">C <b>0%</b></span>
+        </div>
+      </section>
+
+      <section class="pilot-panel">
+        <div>
+          <p class="kicker">ACTIVE FRAME</p>
+          <h2 id="unitName">WRAITH</h2>
+          <p id="unitRole">LMR / 索敵・撹乱</p>
+        </div>
+        <div class="meters">
+          <label>HP <i><b id="hpMeter"></b></i></label>
+          <label>EN <i><b id="enMeter"></b></i></label>
+          <label>CORE <i><b id="coreMeter"></b></i></label>
+        </div>
+      </section>
+
+      <section class="ability-panel">
+        <button class="ability" id="abilityA" type="button">
+          <b>Q</b>
+          <span id="abilityAName">電子撹乱ポッド</span>
+          <small id="abilityACost">READY</small>
+        </button>
+        <button class="ability" id="abilityB" type="button">
+          <b>E</b>
+          <span id="abilityBName">疑似ステルス</span>
+          <small id="abilityBCost">CHARGING</small>
+        </button>
+      </section>
+
+      <section class="boss-panel" id="bossPanel">
+        <p class="kicker">COLOSSUS SIGNAL</p>
+        <h2 id="bossName">ATLAS BREAKER</h2>
+        <div class="boss-meter"><b id="bossMeter"></b></div>
+        <p id="bossPhase">地下ノイズのみ検出</p>
+      </section>
+
+      <section class="feed" id="feed"></section>
+
+      <div class="reticle" id="reticle" aria-hidden="true">
+        <i></i>
+      </div>
+      <div class="lock-readout" id="lockReadout" aria-hidden="true">FREE AIM</div>
+    </main>
+
+    <section class="menu" id="menu">
+      <div class="menu-art">
+        <img src="/assets/rebellion-roster.png" alt="IRON REBELLION機体ラインナップ" />
+      </div>
+      <div class="menu-card">
+        <p class="kicker">PC STREAM BUILD</p>
+        <h2>IRON REBELLION 3D</h2>
+        <p class="menu-copy">進化する機械生命体を地表で迎撃し、COLOSSUS級の中枢を破壊せよ。</p>
+        <div class="roster" id="roster"></div>
+        <div class="menu-actions">
+          <button id="deployButton" class="primary" type="button">DEPLOY</button>
+          <button id="fullscreenButton" class="secondary" type="button">FULLSCREEN</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="result is-hidden" id="result">
+      <div class="result-card">
+        <p class="kicker" id="resultKicker">MISSION RESULT</p>
+        <h2 id="resultTitle">作戦終了</h2>
+        <p id="resultText"></p>
+        <button id="retryButton" class="primary" type="button">REDEPLOY</button>
+      </div>
+    </section>
+
+    <div class="center-alert is-hidden" id="centerAlert"></div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

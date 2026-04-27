@@ -1,0 +1,33 @@
+[
+  {
+    "id": "shield_wall",
+    "cooldown": 18,
+    "duration": 10,
+    "targeting": "ground",
+    "effects": [{ "type": "shieldSpawn", "hp": 2500, "width": 8, "height": 4 }]
+  },
+  {
+    "id": "bulldozer_charge",
+    "cooldown": 14,
+    "duration": 0.9,
+    "targeting": "cone",
+    "distance": 10,
+    "width": 3,
+    "effects": [{ "type": "knockback", "force": 1.0 }, { "type": "stun", "duration": 0.3 }]
+  },
+  {
+    "id": "anchor_deploy",
+    "cooldown": 22,
+    "duration": 6,
+    "targeting": "self",
+    "effects": [{ "type": "stability", "value": 1.0 }, { "type": "shieldBonus", "value": 0.3 }]
+  },
+  {
+    "id": "shockwave_slam",
+    "cooldown": 26,
+    "duration": 0.6,
+    "targeting": "aoe",
+    "radius": 5,
+    "effects": [{ "type": "stun", "duration": 0.6 }]
+  }
+]
