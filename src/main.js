@@ -193,6 +193,29 @@ const ironWallAbilities = {
   D: { key: "X", name: "衝撃波スラム", cost: 24, resource: "core", cooldown: 26 },
 };
 
+const expandedAbilities = {
+  WRAITH: {
+    C: { key: "F", name: "ジャミングデコイ", cost: 28, resource: "en", cooldown: 10 },
+    D: { key: "X", name: "コアハック", cost: 24, resource: "core", cooldown: 18 },
+  },
+  SPRINTER: {
+    C: { key: "F", name: "クイックサイド", cost: 20, resource: "en", cooldown: 5 },
+    D: { key: "X", name: "ソニックブレイク", cost: 24, resource: "core", cooldown: 15 },
+  },
+  "SCOUT-EYE": {
+    C: { key: "F", name: "ターゲットビーコン", cost: 24, resource: "en", cooldown: 8 },
+    D: { key: "X", name: "オーバーウォッチ", cost: 26, resource: "core", cooldown: 18 },
+  },
+  LANCER: {
+    C: { key: "F", name: "スピアステップ", cost: 24, resource: "en", cooldown: 7 },
+    D: { key: "X", name: "ピアスボルト", cost: 26, resource: "core", cooldown: 18 },
+  },
+  "SIEGE BREAKER": {
+    C: { key: "F", name: "スタビライザー", cost: 30, resource: "en", cooldown: 9 },
+    D: { key: "X", name: "ミサイルサルボ", cost: 28, resource: "core", cooldown: 20 },
+  },
+};
+
 const keys = new Set();
 const mouse = { x: 0, y: 0, active: false, fire: false };
 const bounds = { x: 58, z: 40 };
@@ -1048,6 +1071,7 @@ function useAbility(slot) {
 
 function getAbilitySpec(unit, slot) {
   if (unit.key === "IRON WALL" && ironWallAbilities[slot]) return ironWallAbilities[slot];
+  if (expandedAbilities[unit.key]?.[slot]) return expandedAbilities[unit.key][slot];
   if (slot === "A") return unit.abilityA;
   if (slot === "B") return unit.abilityB;
   return null;
@@ -1061,8 +1085,32 @@ function castAbility(slot) {
     else if (slot === "D") queueShockwaveSlam();
     return;
   }
+  if (slot === "C" || slot === "D") {
+    castExpandedAbility(slot);
+    return;
+  }
   if (slot === "A") castTactical();
   if (slot === "B") castCore();
+}
+
+function castExpandedAbility(slot) {
+  const key = player.unit.key;
+  if (key === "WRAITH") {
+    if (slot === "C") castWraithJammingDecoy();
+    else castWraithCoreHack();
+  } else if (key === "SPRINTER") {
+    if (slot === "C") castSprinterQuickSide();
+    else castSprinterSonicBreak();
+  } else if (key === "SCOUT-EYE") {
+    if (slot === "C") castScoutBeacon();
+    else castScoutOverwatch();
+  } else if (key === "LANCER") {
+    if (slot === "C") castLancerSpearStep();
+    else castLancerPierceBolt();
+  } else if (key === "SIEGE BREAKER") {
+    if (slot === "C") castSiegeStabilizer();
+    else castSiegeMissileSalvo();
+  }
 }
 
 function castTactical() {
@@ -1139,8 +1187,138 @@ function pulseEnemies(x, z, radius, effect) {
       if (effect.stun) enemy.stun = Math.max(enemy.stun, effect.stun);
       if (effect.slow) enemy.slow = Math.max(enemy.slow, effect.slow);
       if (effect.marked) enemy.marked = Math.max(enemy.marked, effect.marked);
+      if (effect.armorBroken) enemy.armorBroken = Math.max(enemy.armorBroken, effect.armorBroken);
     }
   }
+}
+
+function getPriorityEnemy(maxDistance = 90) {
+  if (game.lockTarget && game.lockTarget.hp > 0 && dist2(player.group, game.lockTarget.group) <= maxDistance) return game.lockTarget;
+  return getNearestEnemy(maxDistance);
+}
+
+function sideDashPlayer(amount) {
+  const direction = keys.has("KeyA") || keys.has("ArrowLeft") ? -1 : 1;
+  const rightX = -Math.cos(cameraRig.yaw);
+  const rightZ = Math.sin(cameraRig.yaw);
+  player.group.position.x += rightX * direction * amount;
+  player.group.position.z += rightZ * direction * amount;
+  clampPlayer();
+  player.invuln = Math.max(player.invuln, 0.28);
+  makeParticleBurst(player.group.position.x, 0.9, player.group.position.z, player.unit.color, 18, 6);
+}
+
+function fireAngleProjectile(angle, damage, speed, radius, color, options = {}) {
+  const p = player.group.position;
+  makeProjectile("player", new THREE.Vector3(p.x, options.height || 3.0, p.z), angle, speed, damage, radius, color, options);
+}
+
+function fireAtTarget(target, damage, speed, radius, color, options = {}) {
+  const angle = angleXZ(player.group.position, target.group ? target.group.position : target);
+  player.group.rotation.y = angle;
+  fireAngleProjectile(angle, damage, speed, radius, color, options);
+}
+
+function castWraithJammingDecoy() {
+  const p = player.group.position;
+  createDecoy(p.x + rand(-4, 4), p.z + rand(-4, 4));
+  createDecoy(p.x + rand(-5, 5), p.z + rand(-5, 5));
+  player.stealth = Math.max(player.stealth, 2.4);
+  pulseEnemies(p.x, p.z, 16, { marked: 4, slow: 2 });
+  makeRing(p.x, p.z, 16, 0x74d7e8, 0.5);
+  feed("WRAITH", "ジャミングデコイを散布");
+}
+
+function castWraithCoreHack() {
+  const target = getPriorityEnemy(80);
+  if (target) {
+    target.marked = Math.max(target.marked, 10);
+    target.armorBroken = Math.max(target.armorBroken, 8);
+    target.stun = Math.max(target.stun, 0.45);
+    damageEnemy(target, 20, true);
+    makeRing(target.group.position.x, target.group.position.z, target.radius + 2, 0x74d7e8, 0.5);
+  } else {
+    pulseEnemies(player.group.position.x, player.group.position.z, 22, { marked: 6, armorBroken: 4 });
+  }
+  feed("WRAITH", "コアハックで弱点を露出");
+}
+
+function castSprinterQuickSide() {
+  sideDashPlayer(14);
+  createDecoy(player.group.position.x, player.group.position.z);
+  feed("SPRINTER", "クイックサイドで射線を外した");
+}
+
+function castSprinterSonicBreak() {
+  player.boost = Math.max(player.boost, 5);
+  player.invuln = Math.max(player.invuln, 0.45);
+  dashPlayer(18);
+  pulseEnemies(player.group.position.x, player.group.position.z, 11, { damage: 16, stun: 0.35 });
+  makeRing(player.group.position.x, player.group.position.z, 11, 0xf0d26f, 0.45);
+  feed("SPRINTER", "ソニックブレイク");
+}
+
+function castScoutBeacon() {
+  const target = getPriorityEnemy(95);
+  if (target) {
+    target.marked = Math.max(target.marked, 12);
+    target.armorBroken = Math.max(target.armorBroken, 5);
+    makeRing(target.group.position.x, target.group.position.z, target.radius + 3, 0x42d6b5, 0.65);
+    feed("SCOUT-EYE", `ビーコン照射: ${target.spec.name}`);
+  } else {
+    pulseEnemies(player.group.position.x, player.group.position.z, 30, { marked: 8 });
+    feed("SCOUT-EYE", "ビーコン範囲照射");
+  }
+}
+
+function castScoutOverwatch() {
+  let fired = 0;
+  for (const enemy of enemies) {
+    if (enemy.marked > 0 && fired < 5) {
+      fireAtTarget(enemy, 26, 92, 0.16, 0x42d6b5, { ttl: 1.0, pierce: 1, rail: true });
+      enemy.stun = Math.max(enemy.stun, 0.35);
+      fired += 1;
+    }
+  }
+  if (fired === 0) pulseEnemies(player.group.position.x, player.group.position.z, 28, { damage: 12, marked: 8, stun: 0.35 });
+  makeRing(player.group.position.x, player.group.position.z, 28, 0x42d6b5, 0.5);
+  feed("SCOUT-EYE", "オーバーウォッチ射撃");
+}
+
+function castLancerSpearStep() {
+  dashPlayer(9);
+  player.precision = Math.max(player.precision, 4);
+  const target = getPriorityEnemy(88);
+  if (target) fireAtTarget(target, 44, 96, 0.18, 0xd94a38, { ttl: 1.0, pierce: 1, rail: true });
+  feed("LANCER", "スピアステップ");
+}
+
+function castLancerPierceBolt() {
+  player.precision = Math.max(player.precision, 3);
+  fireRail(220, 5);
+  pulseEnemies(player.group.position.x, player.group.position.z, 20, { armorBroken: 6 });
+  feed("LANCER", "ピアスボルト");
+}
+
+function castSiegeStabilizer() {
+  player.anchor = Math.max(player.anchor, 2.2);
+  player.precision = Math.max(player.precision, 5);
+  player.shield = Math.max(player.shield, 2.2);
+  makeRing(player.group.position.x, player.group.position.z, 6, 0xd94a38, 0.55);
+  feed("SIEGE BREAKER", "スタビライザー展開");
+}
+
+function castSiegeMissileSalvo() {
+  const base = player.group.rotation.y;
+  for (let i = -3; i <= 3; i += 1) {
+    fireAngleProjectile(base + i * 0.065, 34, 68 + Math.abs(i) * 4, 0.22, 0xd94a38, {
+      ttl: 1.35,
+      blast: 2.7,
+      height: 3.3,
+    });
+  }
+  game.shake = Math.max(game.shake, 0.35);
+  feed("SIEGE BREAKER", "ミサイルサルボ");
 }
 
 function deployShieldWall() {
