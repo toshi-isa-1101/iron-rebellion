@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 const canvas = document.querySelector("#gameCanvas");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -25,6 +26,7 @@ const aimRayDelta = new THREE.Vector3();
 const aimRayClosest = new THREE.Vector3();
 const projectileAimPoint = new THREE.Vector3();
 const projectileVelocity = new THREE.Vector3();
+const projectileMuzzlePoint = new THREE.Vector3();
 
 const dynamicRoot = new THREE.Group();
 const projectileRoot = new THREE.Group();
@@ -298,6 +300,56 @@ const materials = {
   glass: new THREE.MeshStandardMaterial({ color: 0x111d23, emissive: 0x1a95a6, metalness: 0.2, roughness: 0.1 }),
 };
 
+const mechModelDefinitions = {
+  WRAITH: {
+    id: "lmr_wraith",
+    modelRef: "ir-wraith-dedicated-v3-production-blockout",
+    url: new URL("../designs/3D/models/lmr_wraith.glb", import.meta.url).href,
+    scale: 1.36,
+    muzzleSockets: ["socket_muzzle_primary"],
+  },
+  SPRINTER: {
+    id: "lmr_sprinter",
+    modelRef: "ir-sprinter-production-blockout",
+    url: new URL("../designs/3D/models/lmr_sprinter.glb", import.meta.url).href,
+    scale: 1.38,
+    muzzleSockets: ["socket_muzzle_primary"],
+  },
+  "SCOUT-EYE": {
+    id: "lmr_scout_eye",
+    modelRef: "ir-scout-eye-production-blockout",
+    url: new URL("../designs/3D/models/lmr_scout_eye.glb", import.meta.url).href,
+    scale: 1.42,
+    muzzleSockets: ["socket_muzzle_primary"],
+  },
+  LANCER: {
+    id: "mmr_lancer",
+    modelRef: "ir-lancer-production-blockout",
+    url: new URL("../designs/3D/models/mmr_lancer.glb", import.meta.url).href,
+    scale: 1.4,
+    muzzleSockets: ["socket_muzzle_primary"],
+  },
+  "IRON WALL": {
+    id: "hmr_iron_wall",
+    modelRef: "ir-iron-wall-production-blockout",
+    url: new URL("../designs/3D/models/hmr_iron_wall.glb", import.meta.url).href,
+    scale: 1.52,
+    muzzleSockets: ["socket_shock_pile_tip", "socket_shield_barrier_origin"],
+  },
+  "SIEGE BREAKER": {
+    id: "hmr_siege_breaker",
+    modelRef: "ir-siege-breaker-production-blockout",
+    url: new URL("../designs/3D/models/hmr_siege_breaker.glb", import.meta.url).href,
+    scale: 1.46,
+    muzzleSockets: ["socket_railgun_muzzle"],
+    railSockets: ["socket_railgun_muzzle"],
+  },
+};
+
+const mechModelLoader = new GLTFLoader();
+const mechModelCache = new Map();
+const mechModelPromises = new Map();
+
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
@@ -460,6 +512,101 @@ function disposeGroup(group) {
       }
     });
   }
+}
+
+function shouldHideModelNode(node) {
+  const name = node.name || "";
+  return name.startsWith("hitbox_") || name.startsWith("axis_") || name.startsWith("import_axis_marker");
+}
+
+function prepareMechModelTemplate(model) {
+  model.traverse((node) => {
+    if (shouldHideModelNode(node)) node.visible = false;
+    if (node.isMesh) {
+      node.castShadow = true;
+      node.receiveShadow = true;
+    }
+  });
+}
+
+function cloneMechModelMaterial(material) {
+  if (Array.isArray(material)) return material.map((item) => item.clone());
+  return material ? material.clone() : material;
+}
+
+function instantiateMechModel(unit, template) {
+  const definition = mechModelDefinitions[unit.key];
+  const model = template.clone(true);
+  model.name = `${definition.id}_runtime_model`;
+  model.userData.modelRef = definition.modelRef;
+  model.scale.setScalar(definition.scale);
+
+  model.traverse((node) => {
+    if (shouldHideModelNode(node)) node.visible = false;
+    if (node.isMesh) {
+      if (node.geometry) node.geometry = node.geometry.clone();
+      node.material = cloneMechModelMaterial(node.material);
+      node.castShadow = true;
+      node.receiveShadow = true;
+    }
+  });
+
+  model.updateMatrixWorld(true);
+  const boundsBox = new THREE.Box3().setFromObject(model);
+  if (Number.isFinite(boundsBox.min.y)) model.position.y -= boundsBox.min.y;
+  return model;
+}
+
+function loadMechModelTemplate(unit) {
+  const definition = mechModelDefinitions[unit.key];
+  if (!definition) return null;
+  if (mechModelCache.has(unit.key)) return Promise.resolve(mechModelCache.get(unit.key));
+  if (mechModelPromises.has(unit.key)) return mechModelPromises.get(unit.key);
+
+  const promise = new Promise((resolve, reject) => {
+    mechModelLoader.load(
+      definition.url,
+      (gltf) => {
+        const template = gltf.scene;
+        template.name = `${definition.id}_template`;
+        prepareMechModelTemplate(template);
+        mechModelCache.set(unit.key, template);
+        resolve(template);
+      },
+      undefined,
+      (error) => {
+        mechModelPromises.delete(unit.key);
+        console.warn(`Failed to load mech model ${definition.id}`, error);
+        reject(error);
+      },
+    );
+  });
+  mechModelPromises.set(unit.key, promise);
+  return promise;
+}
+
+function mountLoadedMechModel(root, fallback, unit, template) {
+  if (root.userData.disposed) return;
+  const model = instantiateMechModel(unit, template);
+  root.remove(fallback);
+  disposeGroup(fallback);
+  root.add(model);
+  root.userData.modelLoaded = true;
+}
+
+function setMechSocketWorldPosition(target, group, unit, fallbackHeight, purpose = "primary") {
+  const definition = unit ? mechModelDefinitions[unit.key] : null;
+  const socketNames = purpose === "rail" ? definition?.railSockets || definition?.muzzleSockets : definition?.muzzleSockets;
+  if (socketNames) {
+    for (const socketName of socketNames) {
+      const socket = group.getObjectByName(socketName);
+      if (socket) {
+        socket.getWorldPosition(target);
+        return target;
+      }
+    }
+  }
+  return target.set(group.position.x, group.position.y + fallbackHeight, group.position.z);
 }
 
 function setupScene() {
@@ -646,7 +793,7 @@ function createWraithMech(unit) {
   return root;
 }
 
-function createMech(unit) {
+function createProceduralMech(unit) {
   if (unit.key === "WRAITH") return createWraithMech(unit);
 
   const root = new THREE.Group();
@@ -700,6 +847,30 @@ function createMech(unit) {
     addCylinder(root, 0.28, 1.8, [-0.9, 4.45, -0.42], materials.cyan, [Math.PI / 2, 0, 0]);
   }
 
+  return root;
+}
+
+function createMech(unit) {
+  const definition = mechModelDefinitions[unit.key];
+  if (!definition) return createProceduralMech(unit);
+
+  const root = new THREE.Group();
+  root.userData.modelId = definition.modelRef;
+  root.userData.modelSource = definition.url;
+  root.userData.modelLoaded = false;
+
+  const fallback = createProceduralMech(unit);
+  fallback.name = "procedural_fallback";
+  root.add(fallback);
+
+  const cachedTemplate = mechModelCache.get(unit.key);
+  if (cachedTemplate) {
+    mountLoadedMechModel(root, fallback, unit, cachedTemplate);
+    return root;
+  }
+
+  const modelPromise = loadMechModelTemplate(unit);
+  modelPromise?.then((template) => mountLoadedMechModel(root, fallback, unit, template)).catch(() => {});
   return root;
 }
 
@@ -888,6 +1059,7 @@ function createPlayer() {
 function selectUnit(index) {
   game.selected = index;
   if (player) {
+    player.group.userData.disposed = true;
     dynamicRoot.remove(player.group);
     player.group.traverse((node) => {
       if (node.geometry) node.geometry.dispose();
@@ -1038,6 +1210,7 @@ function spawnBoss() {
 }
 
 function clearDynamic() {
+  for (const child of dynamicRoot.children) child.userData.disposed = true;
   disposeGroup(dynamicRoot);
   disposeGroup(projectileRoot);
   disposeGroup(effectRoot);
@@ -1400,8 +1573,8 @@ function sideDashPlayer(amount) {
 }
 
 function fireAngleProjectile(angle, damage, speed, radius, color, options = {}) {
-  const p = player.group.position;
-  makeProjectile("player", new THREE.Vector3(p.x, options.height || 3.0, p.z), angle, speed, damage, radius, color, {
+  const muzzle = setMechSocketWorldPosition(projectileMuzzlePoint, player.group, player.unit, options.height || 3.0, options.socketPurpose || "primary");
+  makeProjectile("player", muzzle, angle, speed, damage, radius, color, {
     knockbackForce: player.unit.knockbackForce ?? 0.1,
     ...options,
   });
@@ -1676,7 +1849,8 @@ function applyBulldozerCollision(dt) {
 function fireRail(damage, pierce) {
   const p = player.group.position;
   const angle = player.group.rotation.y;
-  makeProjectile("player", new THREE.Vector3(p.x, 3.5, p.z), angle, 124, damage, 0.25, player.unit.accent, {
+  const muzzle = setMechSocketWorldPosition(projectileMuzzlePoint, player.group, player.unit, 3.5, "rail");
+  makeProjectile("player", muzzle, angle, 124, damage, 0.25, player.unit.accent, {
     ttl: 0.75,
     pierce,
     blast: 5.2,
@@ -1851,7 +2025,8 @@ function fireBotProjectile(bot, target, color) {
   const tp = target.group ? target.group.position : target;
   const angle = angleXZ(p, tp);
   bot.group.rotation.y = lerpAngle(bot.group.rotation.y, angle, 0.3);
-  makeProjectile("player", new THREE.Vector3(p.x, 2.4, p.z), angle, bot.unit ? bot.unit.projectileSpeed * 0.82 : 48, bot.damage, 0.15, color, {
+  const muzzle = setMechSocketWorldPosition(projectileMuzzlePoint, bot.group, bot.unit, 2.4);
+  makeProjectile("player", muzzle, angle, bot.unit ? bot.unit.projectileSpeed * 0.82 : 48, bot.damage, 0.15, color, {
     ttl: 1.1,
     bot: true,
     knockbackForce: bot.unit?.knockbackForce ?? 0.1,
@@ -1934,7 +2109,7 @@ function shootPrimary(target) {
   const unit = player.unit;
   const p = player.group.position;
   const damage = unit.damage * (player.precision > 0 ? 1.6 : 1);
-  const muzzle = new THREE.Vector3(p.x, 3.25, p.z);
+  const muzzle = setMechSocketWorldPosition(projectileMuzzlePoint, player.group, unit, 3.25);
   projectileAimPoint.copy(target);
   if (projectileAimPoint.y < 0.8) projectileAimPoint.y = 2.2;
   projectileVelocity.copy(projectileAimPoint).sub(muzzle);
