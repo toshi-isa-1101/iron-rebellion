@@ -39,6 +39,10 @@ const materialSpecs = {
   armorWhite: { color: 0xd8d5ca, roughness: 0.46, metalness: 0.45 },
   armorWhiteClean: { color: 0xe4e0d2, roughness: 0.42, metalness: 0.48 },
   armorGray: { color: 0x9ea0a0, roughness: 0.48, metalness: 0.55 },
+  wornEdge: { color: 0xf0eadc, roughness: 0.52, metalness: 0.38 },
+  darkScuff: { color: 0x2b2d2c, roughness: 0.62, metalness: 0.32 },
+  rubberCable: { color: 0x050607, roughness: 0.5, metalness: 0.55 },
+  warningAmber: { color: 0xffb447, emissive: 0xff8a24, emissiveIntensity: 1.15, roughness: 0.28, metalness: 0.18 },
   gunmetal: { color: 0x15191c, roughness: 0.36, metalness: 0.82 },
   blackJoint: { color: 0x07090a, roughness: 0.38, metalness: 0.86 },
   redMark: { color: 0xb64032, roughness: 0.5, metalness: 0.35 },
@@ -278,6 +282,7 @@ for (const spec of characterSpecs) {
 
   addAxisMarker(root, mats);
   spec.build(root, mats);
+  addFinishDetailPass(root, spec, mats);
   addSocket(root, 'socket_vfx_core', [0, 1.78, 0.34], { vfx: 'unit_highlight_core' });
   addSocket(root, 'socket_camera_lock', [0, 1.92, 0.12], { camera: 'third_person_lock_target' });
 
@@ -538,6 +543,139 @@ function addMissilePod(parent, name, position, side, mats) {
       addSensor(group, `missile_status_light_${x}_${y}`, [x, y, 0.29], 0.018, mats.redHeat);
     }
   }
+}
+
+function addFinishDetailPass(root, spec, mats) {
+  addSharedArmorFinish(root, spec, mats);
+  if (spec.id === 'lmr_wraith') addWraithFinish(root, mats);
+  if (spec.id === 'lmr_sprinter') addSprinterFinish(root, mats);
+  if (spec.id === 'lmr_scout_eye') addScoutEyeFinish(root, mats);
+  if (spec.id === 'mmr_lancer') addLancerFinish(root, mats);
+  if (spec.id === 'hmr_iron_wall') addIronWallFinish(root, mats);
+  if (spec.id === 'hmr_siege_breaker') addSiegeBreakerFinish(root, mats);
+}
+
+function addSharedArmorFinish(root, spec, mats) {
+  const heavy = spec.className === 'HMR';
+  const medium = spec.className === 'MMR';
+  const torsoWidth = heavy ? 1.18 : medium ? 0.94 : 0.74;
+  const legSpread = heavy ? 0.34 : medium ? 0.28 : 0.22;
+  const chestZ = heavy ? 0.39 : 0.34;
+
+  for (const side of [-1, 1]) {
+    const label = side < 0 ? 'left' : 'right';
+    addBox(root, `finish_${label}_upper_chest_layer`, [0.2, 0.24, 0.026], [side * torsoWidth * 0.28, 2.1, chestZ], mats.armorGray, [0, 0, side * 4 * DEG]);
+    addBox(root, `finish_${label}_lower_chest_scuff`, [0.16, 0.034, 0.028], [side * torsoWidth * 0.18, 1.72, chestZ + 0.018], mats.wornEdge, [0, 0, side * 11 * DEG]);
+    addBox(root, `finish_${label}_abdomen_shadow_vent`, [0.24, 0.035, 0.034], [side * torsoWidth * 0.18, 1.55, 0.31], mats.darkScuff);
+    addBolt(root, `finish_${label}_chest_bolt_upper`, [side * torsoWidth * 0.42, 2.2, chestZ + 0.018], mats);
+    addBolt(root, `finish_${label}_chest_bolt_lower`, [side * torsoWidth * 0.39, 1.76, chestZ + 0.018], mats);
+
+    for (let i = 0; i < 3; i += 1) {
+      addBox(root, `finish_${label}_thigh_panel_line_${i}`, [0.15, 0.022, 0.018], [side * legSpread, 0.95 - i * 0.14, 0.22], mats.darkScuff, [0, 0, side * 5 * DEG]);
+      addBox(root, `finish_${label}_shin_worn_edge_${i}`, [0.11, 0.024, 0.018], [side * legSpread, 0.38 - i * 0.11, 0.22], mats.wornEdge, [0, 0, side * -8 * DEG]);
+    }
+
+    addTubeBetween(root, `finish_${label}_hip_power_cable`, [side * (legSpread + 0.08), 1.2, -0.08], [side * (legSpread + 0.08), 0.56, -0.03], 0.018, mats.rubberCable, 8);
+    addTubeBetween(root, `finish_${label}_arm_signal_cable`, [side * torsoWidth * 0.54, 1.92, -0.08], [side * torsoWidth * 0.57, 1.14, -0.02], 0.015, mats.rubberCable, 8);
+    addBox(root, `finish_${label}_foot_toe_dark_insert`, [0.19, 0.035, 0.16], [side * legSpread, 0.035, 0.55], mats.darkScuff);
+    addBolt(root, `finish_${label}_ankle_bolt_outer`, [side * (legSpread + 0.1), 0.12, 0.22], mats);
+  }
+
+  addBox(root, 'finish_center_spine_shadow_slot', [0.12, 0.46, 0.03], [0, 1.9, -0.31], mats.darkScuff);
+  addTubeBetween(root, 'finish_core_power_cable_left', [-0.12, 2.15, -0.24], [-0.24, 1.42, -0.12], 0.014, mats.rubberCable, 8);
+  addTubeBetween(root, 'finish_core_power_cable_right', [0.12, 2.15, -0.24], [0.24, 1.42, -0.12], 0.014, mats.rubberCable, 8);
+  addSensor(root, 'finish_back_status_light', [0, 2.08, -0.38], 0.035, mats.warningAmber, [1, 0.6, 0.5]);
+}
+
+function addWraithFinish(root, mats) {
+  for (const side of [-1, 1]) {
+    const label = side < 0 ? 'left' : 'right';
+    for (let i = 0; i < 4; i += 1) {
+      addBox(root, `wraith_${label}_membrane_segment_${i}`, [0.34 - i * 0.03, 0.018, 0.035], [side * (0.42 + i * 0.025), 1.88 - i * 0.28, -0.31 - i * 0.025], mats.gunmetal, [0, side * 11 * DEG, side * 6 * DEG]);
+      addSensor(root, `wraith_${label}_micro_ew_node_${i}`, [side * (0.34 + i * 0.04), 2.08 - i * 0.32, -0.24], 0.026, mats.cyanGlass, [1, 0.55, 0.45]);
+    }
+    addTubeBetween(root, `wraith_${label}_cloak_edge_wire`, [side * 0.48, 2.1, -0.39], [side * 0.64, 0.68, -0.5], 0.011, mats.cyanGlass, 6);
+  }
+}
+
+function addSprinterFinish(root, mats) {
+  for (const side of [-1, 1]) {
+    const label = side < 0 ? 'left' : 'right';
+    addBox(root, `sprinter_${label}_calf_heat_shroud`, [0.18, 0.28, 0.04], [side * 0.25, 0.82, -0.49], mats.darkScuff, [8 * DEG, 0, side * 4 * DEG]);
+    addSensor(root, `sprinter_${label}_ankle_warning_led`, [side * 0.2, 0.23, 0.32], 0.025, mats.warningAmber);
+    addTubeBetween(root, `sprinter_${label}_booster_fuel_line`, [side * 0.28, 1.16, -0.18], [side * 0.25, 0.75, -0.42], 0.013, mats.rubberCable, 8);
+    addBox(root, `sprinter_${label}_red_knee_hash`, [0.16, 0.035, 0.024], [side * 0.28, 0.6, 0.22], mats.redMark, [0, 0, side * 18 * DEG]);
+  }
+}
+
+function addScoutEyeFinish(root, mats) {
+  addCylinder(root, 'scout_eye_outer_lens_retainer', 0.285, 0.018, [0, 1.96, 0.322], mats.armorGray, 'z', [0, 0, 0], 36);
+  addCylinder(root, 'scout_eye_inner_lens_retainer', 0.205, 0.02, [0, 1.96, 0.342], mats.darkScuff, 'z', [0, 0, 0], 36);
+  for (let i = 0; i < 8; i += 1) {
+    const angle = (i / 8) * Math.PI * 2;
+    addSensor(root, `scout_eye_orbit_calibration_led_${i}`, [Math.sin(angle) * 0.34, 1.96 + Math.cos(angle) * 0.2, 0.36], 0.018, i % 2 ? mats.violetLight : mats.cyanGlass);
+  }
+  for (const side of [-1, 1]) {
+    const label = side < 0 ? 'left' : 'right';
+    addBox(root, `scout_eye_${label}_sensor_pod_side_plate`, [0.09, 0.22, 0.18], [side * 0.92, 2.42, 0.08], mats.armorGray, [0, side * 4 * DEG, 0]);
+    addTubeBetween(root, `scout_eye_${label}_pod_data_cable`, [side * 0.66, 2.25, -0.08], [side * 0.8, 2.42, -0.06], 0.012, mats.rubberCable, 8);
+  }
+}
+
+function addLancerFinish(root, mats) {
+  for (let i = 0; i < 6; i += 1) {
+    addBox(root, `lancer_rail_heat_sink_${i}`, [0.2, 0.035, 0.05], [0.76, 1.19, 0.48 + i * 0.105], i % 2 ? mats.gunmetal : mats.darkScuff);
+  }
+  addTubeBetween(root, 'lancer_rifle_power_cable', [0.58, 1.28, 0.04], [0.75, 1.1, 0.66], 0.018, mats.rubberCable, 8);
+  for (const y of [1.04, 1.28, 1.52, 1.76]) {
+    addBolt(root, `lancer_shield_bolt_${y}`, [-0.78, y, 0.51], mats);
+  }
+  addBox(root, 'lancer_shield_lower_scuffed_edge', [0.28, 0.035, 0.025], [-0.72, 0.95, 0.52], mats.wornEdge, [0, 0, -9 * DEG]);
+}
+
+function addIronWallFinish(root, mats) {
+  for (const side of [-1, 1]) {
+    addBox(root, `iron_wall_shield_deep_scratch_${side}`, [0.34, 0.026, 0.024], [-1.02 + side * 0.14, 1.58 + side * 0.28, 0.65], mats.wornEdge, [0, 0, side * 21 * DEG]);
+    addBolt(root, `iron_wall_shield_corner_bolt_top_${side}`, [-1.26 + side * 0.18, 2.08, 0.65], mats);
+    addBolt(root, `iron_wall_shield_corner_bolt_bottom_${side}`, [-1.26 + side * 0.18, 0.48, 0.65], mats);
+  }
+  for (let i = 0; i < 5; i += 1) {
+    addBox(root, `iron_wall_front_skirt_plate_seam_${i}`, [0.11, 0.026, 0.02], [-0.44 + i * 0.22, 1.08, 0.36], mats.darkScuff);
+  }
+  addCylinder(root, 'iron_wall_shock_pile_inner_core_glow', 0.045, 0.24, [0.86, 1.24, 1.08], mats.warningAmber, 'z', [0, 0, 0], 16);
+  addTubeBetween(root, 'iron_wall_shock_pile_hydraulic_line', [0.72, 1.48, 0.12], [0.86, 1.24, 0.8], 0.02, mats.rubberCable, 10);
+}
+
+function addSiegeBreakerFinish(root, mats) {
+  for (let i = 0; i < 8; i += 1) {
+    addBox(root, `siege_breaker_upper_barrel_cooling_fin_${i}`, [0.3, 0.028, 0.08], [0.17, 2.84, 0.08 + i * 0.22], mats.armorGray, [-7 * DEG, 0, 0]);
+    addBox(root, `siege_breaker_lower_barrel_cooling_fin_${i}`, [0.24, 0.026, 0.07], [-0.17, 2.68, 0.06 + i * 0.21], mats.darkScuff, [-7 * DEG, 0, 0]);
+  }
+  addTubeBetween(root, 'siege_breaker_backpack_power_cable_left', [-0.28, 2.18, -0.56], [-0.1, 2.62, 0.72], 0.024, mats.rubberCable, 10);
+  addTubeBetween(root, 'siege_breaker_backpack_power_cable_right', [0.28, 2.18, -0.56], [0.12, 2.76, 0.74], 0.024, mats.rubberCable, 10);
+  for (const side of [-1, 1]) {
+    const label = side < 0 ? 'left' : 'right';
+    addCylinder(root, `siege_breaker_${label}_stabilizer_hydraulic_rod`, 0.022, 0.8, [side * 0.62, 0.56, -0.28], mats.wornEdge, 'y', [0, side * 8 * DEG, side * 10 * DEG], 10);
+    addSensor(root, `siege_breaker_${label}_pod_ready_light`, [side * 0.72, 2.22, 0.18], 0.025, mats.warningAmber);
+  }
+}
+
+function addBolt(parent, name, position, mats) {
+  return addCylinder(parent, name, 0.026, 0.018, position, mats.darkScuff, 'z', [0, 0, 0], 10);
+}
+
+function addTubeBetween(parent, name, start, end, radius, material, segments = 8) {
+  const a = new THREE.Vector3(...start);
+  const b = new THREE.Vector3(...end);
+  const direction = b.clone().sub(a);
+  const length = direction.length();
+  if (length <= 0.001) return null;
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, segments), material);
+  mesh.name = name;
+  mesh.position.copy(a).addScaledVector(direction, 0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+  parent.add(mesh);
+  return mesh;
 }
 
 function addSocket(parent, name, position, userData) {
