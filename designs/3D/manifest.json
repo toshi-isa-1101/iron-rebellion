@@ -1,6 +1,6 @@
 {
   "schema": "iron-rebellion-character-3d-manifest/v1",
-  "generatedAt": "2026-04-27T09:49:35.977Z",
+  "generatedAt": "2026-04-30T06:23:25.682Z",
   "units": [
     {
       "id": "lmr_wraith",
@@ -31,7 +31,7 @@
           }
         }
       ],
-      "fileSizeBytes": 300984
+      "fileSizeBytes": 513804
     },
     {
       "id": "lmr_sprinter",
@@ -62,7 +62,7 @@
           }
         }
       ],
-      "fileSizeBytes": 310868
+      "fileSizeBytes": 441644
     },
     {
       "id": "lmr_scout_eye",
@@ -93,7 +93,7 @@
           }
         }
       ],
-      "fileSizeBytes": 362892
+      "fileSizeBytes": 582572
     },
     {
       "id": "mmr_lancer",
@@ -124,7 +124,7 @@
           }
         }
       ],
-      "fileSizeBytes": 267636
+      "fileSizeBytes": 389020
     },
     {
       "id": "hmr_iron_wall",
@@ -157,7 +157,7 @@
           }
         }
       ],
-      "fileSizeBytes": 287588
+      "fileSizeBytes": 414484
     },
     {
       "id": "hmr_siege_breaker",
@@ -188,13 +188,17 @@
           }
         }
       ],
-      "fileSizeBytes": 423876
+      "fileSizeBytes": 585728
     }
   ],
   "materialPalette": {
     "armorWhite": "#d8d5ca",
     "armorWhiteClean": "#e4e0d2",
     "armorGray": "#9ea0a0",
+    "wornEdge": "#f0eadc",
+    "darkScuff": "#2b2d2c",
+    "rubberCable": "#050607",
+    "warningAmber": "#ffb447",
     "gunmetal": "#15191c",
     "blackJoint": "#07090a",
     "redMark": "#b64032",

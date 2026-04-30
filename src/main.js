@@ -5,14 +5,16 @@ const canvas = document.querySelector("#gameCanvas");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x050607);
 scene.fog = new THREE.FogExp2(0x050607, 0.017);
 
-const camera = new THREE.PerspectiveCamera(58, 16 / 9, 0.1, 1000);
+const camera = new THREE.PerspectiveCamera(54, 16 / 9, 0.1, 1000);
 let lastFrameTime = performance.now();
 const raycaster = new THREE.Raycaster();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -27,6 +29,7 @@ const aimRayClosest = new THREE.Vector3();
 const projectileAimPoint = new THREE.Vector3();
 const projectileVelocity = new THREE.Vector3();
 const projectileMuzzlePoint = new THREE.Vector3();
+const meleeHitPoint = new THREE.Vector3();
 
 const dynamicRoot = new THREE.Group();
 const projectileRoot = new THREE.Group();
@@ -211,6 +214,15 @@ const enemyTypes = {
   node: { name: "SIEGE NODE", hp: 106, speed: 0, armor: 0.18, stability: 0.66, radius: 2.1, damage: 17, knockbackForce: 0.2, score: 74, color: 0xd99749, ranged: true },
 };
 
+const meleeProfiles = {
+  WRAITH: { damage: 48, cooldown: 0.66, reach: 2.0, knockback: 0.34, stun: 0.16, color: 0x38c7d8 },
+  SPRINTER: { damage: 62, cooldown: 0.58, reach: 2.0, knockback: 0.44, stun: 0.18, color: 0xe1a743 },
+  "SCOUT-EYE": { damage: 38, cooldown: 0.72, reach: 2.0, knockback: 0.32, stun: 0.12, color: 0x8a6cff },
+  LANCER: { damage: 54, cooldown: 0.74, reach: 2.0, knockback: 0.48, stun: 0.2, color: 0x38c7d8 },
+  "IRON WALL": { damage: 105, cooldown: 1.0, reach: 2.0, knockback: 0.88, stun: 0.32, color: 0xe1a743 },
+  "SIEGE BREAKER": { damage: 76, cooldown: 0.92, reach: 2.0, knockback: 0.62, stun: 0.24, color: 0xd94a38 },
+};
+
 const ironWallAbilities = {
   A: { key: "Q", name: "シールドウォール", cost: 32, resource: "en", cooldown: 18 },
   B: { key: "E", name: "ブルドーザーチャージ", cost: 28, resource: "en", cooldown: 14 },
@@ -247,9 +259,13 @@ const bounds = { x: 58, z: 40 };
 
 const cameraRig = {
   yaw: Math.PI,
-  pitch: -0.08,
-  distance: 10.5,
-  shoulder: 2.35,
+  pitch: -0.04,
+  distance: 8.8,
+  shoulder: 3.1,
+  height: 3.55,
+  lookHeight: 2.55,
+  lookAhead: 18,
+  lookShoulder: -1.25,
   sensitivity: 0.0028,
 };
 
@@ -630,6 +646,10 @@ function setupScene() {
   const cyan = new THREE.PointLight(0x38c7d8, 18, 52, 2);
   cyan.position.set(-22, 6, 12);
   scene.add(cyan);
+
+  const rim = new THREE.DirectionalLight(0x8bdcff, 1.15);
+  rim.position.set(24, 18, -20);
+  scene.add(rim);
 
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(180, 120, 32, 32),
@@ -1035,6 +1055,7 @@ function createPlayer() {
     knockbackX: 0,
     knockbackZ: 0,
     fireTimer: 0,
+    meleeTimer: 0,
     cooldownA: 0,
     cooldownB: 0,
     cooldownC: 0,
@@ -1229,7 +1250,7 @@ function startGame() {
   resetLinebreakState();
   player = createPlayer();
   cameraRig.yaw = Math.PI;
-  cameraRig.pitch = -0.08;
+  cameraRig.pitch = -0.04;
   game.lockOn = false;
   game.mode = "playing";
   game.wave = 1;
@@ -1936,6 +1957,7 @@ function updatePlayer(dt) {
   }
 
   player.fireTimer -= dt;
+  player.meleeTimer = Math.max(0, player.meleeTimer - dt);
   player.cooldownA = Math.max(0, player.cooldownA - dt);
   player.cooldownB = Math.max(0, player.cooldownB - dt);
   player.cooldownC = Math.max(0, player.cooldownC - dt);
@@ -1952,6 +1974,7 @@ function updatePlayer(dt) {
   player.boost = Math.max(0, player.boost - dt);
   player.precision = Math.max(0, player.precision - dt);
   player.counter = Math.max(0, player.counter - dt);
+  updateAutoMelee();
 
   if (mouse.fire && player.fireTimer <= 0) {
     shootPrimary(getAimTarget());
@@ -1997,6 +2020,61 @@ function getNearestEnemyFrom(position, maxDistance = Infinity) {
     }
   }
   return best;
+}
+
+function getNearestMeleeEnemy(maxGap = 2) {
+  let best = null;
+  let bestGap = maxGap;
+  for (const enemy of enemies) {
+    if (enemy.hp <= 0) continue;
+    const centerDistance = distXZ(player.group.position.x, player.group.position.z, enemy.group.position.x, enemy.group.position.z);
+    const surfaceGap = centerDistance - player.radius - enemy.radius;
+    if (surfaceGap <= bestGap) {
+      best = enemy;
+      bestGap = surfaceGap;
+    }
+  }
+  return best;
+}
+
+function makeMeleeArc(x, z, angle, reach, color) {
+  const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.86, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, reach + 1.0), material);
+  mesh.position.set(x + Math.sin(angle) * (reach * 0.5 + 0.35), 1.55, z + Math.cos(angle) * (reach * 0.5 + 0.35));
+  mesh.rotation.set(0.26, angle, -0.32);
+  effectRoot.add(mesh);
+  effects.push({ mesh, ttl: 0.16, maxTtl: 0.16 });
+}
+
+function performAutoMelee(enemy) {
+  const profile = meleeProfiles[player.unit.key] || meleeProfiles.LANCER;
+  const p = player.group.position;
+  const ep = enemy.group.position;
+  const angle = angleXZ(p, ep);
+  const damage = profile.damage * (player.precision > 0 ? 1.16 : 1);
+  player.group.rotation.y = lerpAngle(player.group.rotation.y, angle, 0.82);
+  meleeHitPoint.set((p.x + ep.x) * 0.5, 1.45, (p.z + ep.z) * 0.5);
+  makeMeleeArc(p.x, p.z, angle, profile.reach + 1.1, profile.color);
+  makeParticleBurst(meleeHitPoint.x, meleeHitPoint.y, meleeHitPoint.z, profile.color, player.unit.key === "IRON WALL" ? 22 : 13, player.unit.key === "IRON WALL" ? 9 : 5.6);
+  makeRing(ep.x, ep.z, enemy.radius + profile.reach * 0.4, profile.color, 0.24);
+  damageEnemy(enemy, damage, {
+    knockbackForce: profile.knockback,
+    sourceX: p.x,
+    sourceZ: p.z,
+    directionX: Math.sin(angle),
+    directionZ: Math.cos(angle),
+    stun: profile.stun,
+  });
+  enemy.contactTimer = Math.max(enemy.contactTimer, 0.22);
+  player.meleeTimer = profile.cooldown;
+  player.en = clamp(player.en - (player.unit.className === "HMR" ? 4 : 2.5), 0, player.maxEn);
+  game.shake = Math.max(game.shake, player.unit.key === "IRON WALL" ? 0.32 : 0.18);
+}
+
+function updateAutoMelee() {
+  if (player.meleeTimer > 0 || player.bulldozer > 0 || player.slamWindup > 0) return;
+  const target = getNearestMeleeEnemy((meleeProfiles[player.unit.key] || meleeProfiles.LANCER).reach);
+  if (target) performAutoMelee(target);
 }
 
 function getNearestFriendlyTarget(position, maxDistance = Infinity) {
@@ -2557,6 +2635,7 @@ function respawnPlayer() {
   player.group.position.set(0, 0, 32);
   player.group.rotation.y = Math.PI;
   cameraRig.yaw = Math.PI;
+  cameraRig.pitch = -0.04;
   game.frontline = clamp(game.frontline - 4, -100, 100);
   feed("RESPAWN", "forward sortie / 12s MVP compression");
   makeRing(0, 32, 7, player.unit.color, 0.55);
@@ -2667,12 +2746,15 @@ function updateCamera(dt, snap = false) {
     const rightX = Math.cos(cameraRig.yaw);
     const rightZ = -Math.sin(cameraRig.yaw);
     const mobile = window.innerWidth < 700;
-    const distance = mobile ? cameraRig.distance + 2.8 : cameraRig.distance;
-    const shoulder = mobile ? cameraRig.shoulder * 0.48 : cameraRig.shoulder;
-    const height = mobile ? 5.2 : 4.7;
+    const closeThreat = getNearestEnemy(9);
+    const closeAmount = closeThreat ? clamp(1 - dist2(player.group, closeThreat.group) / 9, 0, 1) : 0;
+    const frameScale = clamp((player.radius - 1.25) / 0.95, 0, 1);
+    const distance = (mobile ? cameraRig.distance + 4.8 : cameraRig.distance) + frameScale * (mobile ? 1.8 : 1.25) + closeAmount * 0.9;
+    const shoulder = (cameraRig.shoulder + frameScale * 0.85) * (mobile ? 0.78 : 1);
+    const height = (mobile ? cameraRig.height + 1.15 : cameraRig.height) + frameScale * 0.45 + closeAmount * 0.45;
     desired = tmpVec.set(
       p.x - forwardX * distance + rightX * shoulder,
-      p.y + height - Math.sin(cameraRig.pitch) * 1.8,
+      p.y + height - Math.sin(cameraRig.pitch) * 1.15,
       p.z - forwardZ * distance + rightZ * shoulder,
     );
     if (game.shake > 0) {
@@ -2680,11 +2762,18 @@ function updateCamera(dt, snap = false) {
       desired.y += rand(-game.shake, game.shake) * 0.55;
       desired.z += rand(-game.shake, game.shake);
     }
-    look = cameraLookPoint.set(
-      p.x + forwardX * 18,
-      p.y + 3.2 + Math.sin(cameraRig.pitch) * 14,
-      p.z + forwardZ * 18,
-    );
+    if (game.lockTarget && game.lockTarget.hp > 0) {
+      const target = game.lockTarget.group.position;
+      look = cameraLookPoint.set(target.x + rightX * cameraRig.lookShoulder * 0.25, target.y + (game.lockTarget.typeKey === "boss" ? 3.2 : 1.8), target.z + rightZ * cameraRig.lookShoulder * 0.25);
+    } else {
+      const lookShoulder = mobile ? cameraRig.lookShoulder * 0.5 : cameraRig.lookShoulder;
+      const lookAhead = mobile ? cameraRig.lookAhead * 0.78 : cameraRig.lookAhead;
+      look = cameraLookPoint.set(
+        p.x + forwardX * lookAhead + rightX * lookShoulder,
+        p.y + cameraRig.lookHeight + Math.sin(cameraRig.pitch) * 9.5,
+        p.z + forwardZ * lookAhead + rightZ * lookShoulder,
+      );
+    }
   }
   if (snap) camera.position.copy(desired);
   else camera.position.lerp(desired, 1 - Math.pow(0.001, dt));
@@ -2922,7 +3011,7 @@ window.addEventListener("pointermove", (event) => {
   if (game.mode === "playing") {
     const sensitivity = cameraRig.sensitivity * (event.pointerType === "touch" ? 0.45 : 1);
     cameraRig.yaw -= event.movementX * sensitivity;
-    cameraRig.pitch = clamp(cameraRig.pitch - event.movementY * sensitivity * 0.8, -0.42, 0.34);
+    cameraRig.pitch = clamp(cameraRig.pitch - event.movementY * sensitivity * 0.8, -0.36, 0.26);
   }
   updateReticlePosition();
 });
